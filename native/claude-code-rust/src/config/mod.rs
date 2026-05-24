@@ -3,7 +3,12 @@
 pub mod api_config;
 pub mod mcp_config;
 
-pub use api_config::ApiConfig;
+pub use api_config::{
+    api_key_env_candidates_for_base_url, openrouter_headers_for, ApiConfig,
+    DEFAULT_GEMINI_OPENAI_BASE_URL, DEFAULT_OPENROUTER_BASE_URL, GEMINI_API_KEY_ENV,
+    OPENROUTER_API_KEY_ENV, OPENROUTER_DEFAULT_TITLE, OPENROUTER_HTTP_REFERER_ENV,
+    OPENROUTER_X_TITLE_ENV,
+};
 pub use mcp_config::{McpConfig, McpServerStatus};
 
 use serde::{Deserialize, Serialize};
@@ -171,7 +176,12 @@ impl Settings {
     /// Set a configuration value
     pub fn set(key: &str, value: &str) -> anyhow::Result<()> {
         let mut settings = Self::load()?;
+        Self::set_in_memory(&mut settings, key, value)?;
+        settings.save()?;
+        Ok(())
+    }
 
+    pub fn set_in_memory(settings: &mut Self, key: &str, value: &str) -> anyhow::Result<()> {
         match key {
             "model" => settings.model = value.to_string(),
             "verbose" => settings.verbose = value.parse().unwrap_or(false),
@@ -180,6 +190,9 @@ impl Settings {
             "max_tokens" => settings.api.max_tokens = value.parse().unwrap_or(4096),
             "timeout" => settings.api.timeout = value.parse().unwrap_or(120),
             "streaming" => settings.api.streaming = value.parse().unwrap_or(true),
+            "openrouter.referer" => settings.api.openrouter_referer = optional_non_empty(value),
+            "openrouter.title" => settings.api.openrouter_title = optional_non_empty(value),
+            "proxy_url" | "api.proxy_url" => settings.api.proxy_url = optional_non_empty(value),
             "memory.enabled" => settings.memory.enabled = value.parse().unwrap_or(true),
             "voice.enabled" => settings.voice.enabled = value.parse().unwrap_or(false),
             "safety.auto_mode" => settings.safety.auto_mode = value.parse().unwrap_or(false),
@@ -189,9 +202,34 @@ impl Settings {
             "safety.auto_mode_stage" => settings.safety.auto_mode_stage = value.to_string(),
             _ => return Err(anyhow::anyhow!("Unknown setting: {}", key)),
         }
-
-        settings.save()?;
         Ok(())
+    }
+
+    pub fn configure_openrouter(
+        &mut self,
+        model: impl Into<String>,
+        referer: Option<String>,
+        title: Option<String>,
+    ) {
+        self.model = model.into();
+        self.api.base_url = DEFAULT_OPENROUTER_BASE_URL.to_string();
+        self.api.api_key = None;
+        self.api.openrouter_referer = referer.filter(|value| !value.trim().is_empty());
+        self.api.openrouter_title = title.filter(|value| !value.trim().is_empty());
+    }
+
+    pub fn configure_gemini(&mut self, model: impl Into<String>) {
+        self.model = model.into();
+        self.api.base_url = DEFAULT_GEMINI_OPENAI_BASE_URL.to_string();
+        self.api.api_key = None;
+    }
+
+    pub fn redacted_for_display(&self) -> Self {
+        let mut settings = self.clone();
+        if settings.api.api_key.is_some() {
+            settings.api.api_key = Some("[redacted]".to_string());
+        }
+        settings
     }
 
     /// Reset settings to defaults
@@ -204,4 +242,9 @@ impl Settings {
 
 fn default_auto_mode_stage() -> String {
     "both".to_string()
+}
+
+fn optional_non_empty(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }

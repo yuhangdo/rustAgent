@@ -80,7 +80,7 @@ impl Repl {
         let api_key = match client.get_api_key() {
             Some(key) => key,
             None => {
-                ui::print_error("API key not configured\n\nSet it with:\n  claude-code config set api_key \"your-api-key\"");
+                ui::print_error("API key not configured\n\nSet it with an environment variable such as GEMINI_API_KEY or OPENROUTER_API_KEY, or run:\n  claude-code config set api_key \"your-api-key\"");
                 return Ok(());
             }
         };
@@ -103,16 +103,18 @@ impl Repl {
             "temperature": 0.7
         });
 
-        let http_client = reqwest::blocking::Client::new();
+        let http_client = client.blocking_http_client();
         let url = build_chat_completions_url(&base_url);
 
-        match http_client
+        let mut request_builder = http_client
             .post(&url)
             .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .json(&request_body)
-            .send()
-        {
+            .header("Content-Type", "application/json");
+        for (name, value) in client.openrouter_headers() {
+            request_builder = request_builder.header(name, value);
+        }
+
+        match request_builder.json(&request_body).send() {
             Ok(resp) => {
                 if !resp.status().is_success() {
                     let status = resp.status();

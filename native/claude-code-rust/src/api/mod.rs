@@ -1,6 +1,10 @@
 //! API Module - OpenAI/DeepSeek compatible API Client
 
 use crate::config::Settings;
+pub use crate::config::{
+    openrouter_headers_for, GEMINI_API_KEY_ENV, OPENROUTER_API_KEY_ENV, OPENROUTER_DEFAULT_TITLE,
+    OPENROUTER_HTTP_REFERER_ENV, OPENROUTER_X_TITLE_ENV,
+};
 use crate::token_budget::{
     provider_kind_for_base_url, ProviderKind, DEFAULT_MAX_OUTPUT_TOKENS, SLOT_RETRY_MAX_TOKENS,
 };
@@ -17,10 +21,13 @@ pub struct ApiClient {
 
 impl ApiClient {
     pub fn new(settings: Settings) -> Self {
-        let http_client = Client::builder()
-            .timeout(Duration::from_secs(settings.api.timeout))
-            .build()
-            .unwrap_or_default();
+        let mut builder = Client::builder().timeout(Duration::from_secs(settings.api.timeout));
+        if let Some(proxy_url) = settings.api.get_proxy_url() {
+            if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+                builder = builder.proxy(proxy);
+            }
+        }
+        let http_client = builder.build().unwrap_or_default();
 
         Self {
             settings,
@@ -54,6 +61,21 @@ impl ApiClient {
 
     pub fn provider_kind(&self) -> ProviderKind {
         provider_kind_for_base_url(&self.get_base_url())
+    }
+
+    pub fn openrouter_headers(&self) -> Vec<(&'static str, String)> {
+        self.settings.api.openrouter_headers()
+    }
+
+    pub fn blocking_http_client(&self) -> reqwest::blocking::Client {
+        let mut builder = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(self.settings.api.timeout));
+        if let Some(proxy_url) = self.settings.api.get_proxy_url() {
+            if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+                builder = builder.proxy(proxy);
+            }
+        }
+        builder.build().unwrap_or_default()
     }
 
     pub async fn chat(
@@ -286,7 +308,9 @@ impl ApiClient {
                 )
                 .await
             }
-            ProviderKind::OpenAICompatible | ProviderKind::GeminiCompatible => {
+            ProviderKind::OpenAICompatible
+            | ProviderKind::OpenRouterCompatible
+            | ProviderKind::GeminiCompatible => {
                 let request = ChatRequest {
                     model: model.to_string(),
                     messages,
@@ -316,6 +340,9 @@ impl ApiClient {
             .header("Content-Type", "application/json");
         if stream {
             request_builder = request_builder.header("Accept", "text/event-stream");
+        }
+        for (name, value) in self.openrouter_headers() {
+            request_builder = request_builder.header(name, value);
         }
 
         let response = request_builder.json(request).send().await?;
@@ -386,7 +413,9 @@ impl ApiClient {
                 let anthropic: AnthropicMessageResponse = response.json().await?;
                 Ok(anthropic_response_to_chat_response(anthropic))
             }
-            ProviderKind::OpenAICompatible | ProviderKind::GeminiCompatible => {
+            ProviderKind::OpenAICompatible
+            | ProviderKind::OpenRouterCompatible
+            | ProviderKind::GeminiCompatible => {
                 let chat_response: ChatResponse = response.json().await?;
                 Ok(chat_response)
             }
@@ -702,6 +731,8 @@ pub fn build_chat_completions_url(base_url: &str) -> String {
     if trimmed.ends_with("/chat/completions") {
         trimmed.to_string()
     } else if trimmed.ends_with("/v1") {
+        format!("{}/chat/completions", trimmed)
+    } else if trimmed.ends_with("/openai") {
         format!("{}/chat/completions", trimmed)
     } else {
         format!("{}/v1/chat/completions", trimmed)
@@ -1165,6 +1196,10 @@ mod tests {
         assert_eq!(
             provider_kind_for_base_url("https://api.openai.com/v1"),
             ProviderKind::OpenAICompatible
+        );
+        assert_eq!(
+            provider_kind_for_base_url("https://openrouter.ai/api/v1"),
+            ProviderKind::OpenRouterCompatible
         );
         assert_eq!(
             provider_kind_for_base_url("https://generativelanguage.googleapis.com"),

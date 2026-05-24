@@ -71,7 +71,7 @@ pub use compact::{
     full_compact, micro_compact_history, session_memory_compact, CompactDirection, CompactResult,
     CompactStrategy,
 };
-pub use config::Settings;
+pub use config::{Settings, DEFAULT_GEMINI_OPENAI_BASE_URL, DEFAULT_OPENROUTER_BASE_URL};
 pub use fast_path::{
     build_execution_batches, hard_route_decision, validate_quick_plan,
     validate_quick_plan_for_workspace, validate_read_only_command,

@@ -2,6 +2,9 @@
 .gradle
 .idea
 .vscode/
+.env
+.env.*
+!.env.example
 local.properties
 captures
 .DS_Store

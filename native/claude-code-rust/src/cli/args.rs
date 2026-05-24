@@ -115,58 +115,26 @@ impl Cli {
     async fn run_query(&self, state: crate::state::AppState, prompt: String) -> anyhow::Result<()> {
         let client = crate::api::ApiClient::new(state.settings.clone());
 
-        let api_key = match client.get_api_key() {
-            Some(key) => key,
-            None => {
-                eprintln!("Error: API key not configured");
-                eprintln!("Set environment variable DEEPSEEK_API_KEY or run:");
-                eprintln!("  claude-code config set api_key \"your-api-key\"");
-                std::process::exit(1);
-            }
-        };
+        if client.get_api_key().is_none() {
+            eprintln!("Error: API key not configured");
+            eprintln!(
+                "Set environment variable GEMINI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, or run:"
+            );
+            eprintln!("  claude-code config set api_key \"your-api-key\"");
+            std::process::exit(1);
+        }
 
         let prompt = maybe_enhance_ultraplan_prompt(&state, &prompt).await?;
         let messages = vec![crate::api::ChatMessage::user(&prompt)];
-        let base_url = client.get_base_url().to_string();
-        let model = client.get_model().to_string();
         let max_tokens = state.settings.api.max_tokens;
 
-        let request_body = serde_json::json!({
-            "model": model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "stream": false,
-            "temperature": 0.7
-        });
-
-        let http_client = reqwest::Client::new();
-        let url = crate::api::build_chat_completions_url(&base_url);
-
-        let response = http_client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json")
-            .json(&request_body)
-            .send()
+        let response = client
+            .chat_with_overrides(messages, None, None, Some(max_tokens), Some(0.7))
             .await?;
 
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(anyhow::anyhow!("API error ({}): {}", status, body));
-        }
-
-        let json: serde_json::Value = response.json().await?;
-
-        if let Some(choices) = json.get("choices").and_then(|c| c.as_array()) {
-            if let Some(choice) = choices.first() {
-                if let Some(content) = choice
-                    .get("message")
-                    .and_then(|m| m.get("content"))
-                    .and_then(|c| c.as_str())
-                {
-                    println!("{}", content);
-                }
+        if let Some(choice) = response.choices.first() {
+            if let Some(content) = choice.message.content.as_deref() {
+                println!("{}", content);
             }
         }
 
@@ -177,15 +145,54 @@ impl Cli {
         match action {
             super::ConfigCommands::Show => {
                 let settings = crate::config::Settings::load()?;
-                println!("{}", serde_json::to_string_pretty(&settings)?);
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&settings.redacted_for_display())?
+                );
             }
             super::ConfigCommands::Set { key, value } => {
                 crate::config::Settings::set(key, value)?;
-                println!("Set {} = {}", key, value);
+                if key == "api_key" {
+                    println!("Set {} = [redacted]", key);
+                } else {
+                    println!("Set {} = {}", key, value);
+                }
             }
             super::ConfigCommands::Reset => {
                 crate::config::Settings::reset()?;
                 println!("Configuration reset to defaults");
+            }
+            super::ConfigCommands::Gemini { model } => {
+                let mut settings = crate::config::Settings::load()?;
+                settings.configure_gemini(model.to_string());
+                settings.save()?;
+                println!("Configured Gemini provider");
+                println!(
+                    "  base_url = {}",
+                    crate::config::DEFAULT_GEMINI_OPENAI_BASE_URL
+                );
+                println!("  model = {}", model);
+                println!("Set the API key outside git:");
+                println!("  PowerShell: $env:GEMINI_API_KEY = \"your-gemini-key\"");
+                println!("  cmd.exe:    set GEMINI_API_KEY=your-gemini-key");
+            }
+            super::ConfigCommands::OpenRouter {
+                model,
+                referer,
+                title,
+            } => {
+                let mut settings = crate::config::Settings::load()?;
+                settings.configure_openrouter(model.to_string(), referer.clone(), title.clone());
+                settings.save()?;
+                println!("Configured OpenRouter provider");
+                println!(
+                    "  base_url = {}",
+                    crate::config::DEFAULT_OPENROUTER_BASE_URL
+                );
+                println!("  model = {}", model);
+                println!("Set the API key outside git:");
+                println!("  PowerShell: $env:OPENROUTER_API_KEY = \"your-openrouter-key\"");
+                println!("  cmd.exe:    set OPENROUTER_API_KEY=your-openrouter-key");
             }
         }
         Ok(())

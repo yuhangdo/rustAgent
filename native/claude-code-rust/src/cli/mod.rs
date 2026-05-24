@@ -183,6 +183,28 @@ pub enum ConfigCommands {
 
     /// Reset configuration to defaults
     Reset,
+
+    /// Configure Gemini OpenAI-compatible API without storing an API key
+    #[command(name = "gemini")]
+    Gemini {
+        /// Gemini model id, for example gemini-2.5-flash
+        #[arg(short, long, default_value = "gemini-2.5-flash")]
+        model: String,
+    },
+
+    /// Configure OpenRouter without storing an API key
+    #[command(name = "openrouter")]
+    OpenRouter {
+        /// OpenRouter model id, for example openrouter/auto or anthropic/claude-sonnet-4
+        #[arg(short, long, default_value = "openrouter/auto")]
+        model: String,
+        /// Optional site URL sent to OpenRouter as HTTP-Referer
+        #[arg(long)]
+        referer: Option<String>,
+        /// Optional app title sent to OpenRouter as X-Title
+        #[arg(long)]
+        title: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]

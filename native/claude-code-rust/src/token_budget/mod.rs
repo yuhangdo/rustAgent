@@ -18,6 +18,7 @@ const BLOCKING_OVERFLOW_TOKENS: usize = 17_000;
 pub enum ProviderKind {
     AnthropicNative,
     OpenAICompatible,
+    OpenRouterCompatible,
     GeminiCompatible,
 }
 
@@ -99,6 +100,8 @@ pub fn provider_kind_for_base_url(base_url: &str) -> ProviderKind {
     let normalized = base_url.to_ascii_lowercase();
     if normalized.contains("anthropic.com") {
         ProviderKind::AnthropicNative
+    } else if normalized.contains("openrouter.ai") {
+        ProviderKind::OpenRouterCompatible
     } else if normalized.contains("generativelanguage")
         || normalized.contains("googleapis.com")
         || normalized.contains("gemini")
