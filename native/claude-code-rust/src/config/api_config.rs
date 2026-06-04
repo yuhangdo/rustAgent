@@ -52,6 +52,9 @@ pub struct ApiConfig {
     /// Optional HTTP(S) proxy URL for local command-line environments
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy_url: Option<String>,
+    /// Default reasoning effort used when CLI thinking mode is enabled
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
 
 impl Default for ApiConfig {
@@ -67,6 +70,7 @@ impl Default for ApiConfig {
             openrouter_referer: None,
             openrouter_title: None,
             proxy_url: None,
+            reasoning_effort: Some("high".to_string()),
         }
     }
 }

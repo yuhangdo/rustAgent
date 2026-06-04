@@ -63,6 +63,12 @@ pub enum Commands {
         /// The query to execute
         #[arg(short, long)]
         prompt: String,
+        /// Stream model reasoning tokens before the final answer
+        #[arg(long)]
+        think: bool,
+        /// Reasoning effort to request when --think is enabled
+        #[arg(long, value_name = "EFFORT")]
+        reasoning_effort: Option<String>,
     },
 
     /// Manage configuration settings

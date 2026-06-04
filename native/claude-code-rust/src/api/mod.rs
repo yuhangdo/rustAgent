@@ -128,6 +128,7 @@ impl ApiClient {
                 temperature_override.unwrap_or(0.7),
                 false,
                 prompt_cache_metadata,
+                None,
             )
             .await?;
         self.parse_chat_response(response, self.provider_kind())
@@ -157,6 +158,27 @@ impl ApiClient {
             0.7,
             true,
             prompt_cache_metadata,
+            None,
+        )
+        .await
+    }
+
+    pub async fn chat_stream_with_reasoning(
+        &self,
+        messages: Vec<ChatMessage>,
+        tools: Option<Vec<ToolDefinition>>,
+        reasoning: Option<ChatReasoningOptions>,
+    ) -> anyhow::Result<reqwest::Response> {
+        let resolved_model = self.settings.api.get_model_id(&self.settings.model);
+        self.send_chat_request(
+            messages,
+            tools,
+            &resolved_model,
+            self.settings.api.max_tokens,
+            0.7,
+            true,
+            None,
+            reasoning,
         )
         .await
     }
@@ -294,6 +316,7 @@ impl ApiClient {
         temperature: f32,
         stream: bool,
         prompt_cache_metadata: Option<&PromptCacheMetadata>,
+        reasoning: Option<ChatReasoningOptions>,
     ) -> anyhow::Result<reqwest::Response> {
         match self.provider_kind() {
             ProviderKind::AnthropicNative => {
@@ -318,6 +341,7 @@ impl ApiClient {
                     stream,
                     temperature,
                     tools,
+                    reasoning,
                 };
                 self.send_openai_compatible_request(&request, stream).await
             }
@@ -564,6 +588,23 @@ struct ChatRequest {
     temperature: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<Vec<ToolDefinition>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning: Option<ChatReasoningOptions>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChatReasoningOptions {
+    pub effort: String,
+    pub exclude: bool,
+}
+
+impl ChatReasoningOptions {
+    pub fn new(effort: impl Into<String>) -> Self {
+        Self {
+            effort: effort.into(),
+            exclude: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1205,6 +1246,23 @@ mod tests {
             provider_kind_for_base_url("https://generativelanguage.googleapis.com"),
             ProviderKind::GeminiCompatible
         );
+    }
+
+    #[test]
+    fn openai_chat_request_serializes_reasoning_effort() {
+        let request = ChatRequest {
+            model: "openrouter/owl-alpha".to_string(),
+            messages: vec![ChatMessage::user("hello")],
+            max_tokens: 128,
+            stream: true,
+            temperature: 0.7,
+            tools: None,
+            reasoning: Some(ChatReasoningOptions::new("high")),
+        };
+
+        let serialized = serde_json::to_value(&request).expect("serialize request");
+        assert_eq!(serialized["reasoning"]["effort"], "high");
+        assert_eq!(serialized["reasoning"]["exclude"], false);
     }
 
     #[test]

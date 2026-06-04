@@ -133,6 +133,10 @@ impl StreamingAssembler {
         for choice in choices {
             let delta = choice.get("delta").unwrap_or(choice);
 
+            if let Some(reasoning_delta) = reasoning_details_delta(delta) {
+                updates.push(self.append_reasoning(&reasoning_delta));
+            }
+
             if let Some(reasoning_delta) = first_non_blank(
                 delta,
                 &["reasoning_content", "reasoningContent", "reasoning"],
@@ -405,6 +409,29 @@ fn first_non_blank<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
     })
 }
 
+fn reasoning_details_delta(value: &Value) -> Option<String> {
+    let details = value.get("reasoning_details").and_then(Value::as_array)?;
+    let mut text = String::new();
+    for detail in details {
+        if let Some(entry) = reasoning_detail_text(detail) {
+            text.push_str(&entry);
+        }
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+fn reasoning_detail_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => (!text.is_empty()).then(|| text.to_string()),
+        Value::Object(_) => ["text", "summary", "reasoning", "content"]
+            .iter()
+            .find_map(|key| value.get(key).and_then(Value::as_str))
+            .filter(|text| !text.is_empty())
+            .map(ToString::to_string),
+        _ => None,
+    }
+}
+
 fn has_meaningful_json(value: &Value) -> bool {
     match value {
         Value::Null => false,
@@ -467,7 +494,9 @@ mod tests {
 
         let updates = assembler
             .push_bytes(
-                br#"data: {"choices":[{"delta":{"reasoning_content":"Thinking "},"finish_reason":null}]}
+                br#"data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","text":"Deep "},{"type":"reasoning.text","text":"thought. "}]},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"reasoning_content":"Thinking "},"finish_reason":null}]}
 
 data: {"choices":[{"delta":{"content":"Hello "},"finish_reason":null}]}
 
@@ -485,7 +514,11 @@ data: [DONE]
 
         assert!(updates.iter().any(|update| matches!(
             update,
-            StreamUpdate::ReasoningDelta { full_text, .. } if full_text == "Thinking "
+            StreamUpdate::ReasoningDelta { full_text, .. } if full_text == "Deep thought. "
+        )));
+        assert!(updates.iter().any(|update| matches!(
+            update,
+            StreamUpdate::ReasoningDelta { full_text, .. } if full_text == "Deep thought. Thinking "
         )));
         assert!(updates.iter().any(|update| matches!(
             update,
@@ -508,7 +541,7 @@ data: [DONE]
         )));
 
         let snapshot = assembler.snapshot();
-        assert_eq!(snapshot.reasoning_text, "Thinking ");
+        assert_eq!(snapshot.reasoning_text, "Deep thought. Thinking ");
         assert_eq!(snapshot.answer_text, "Hello world");
         assert_eq!(snapshot.tool_calls.len(), 1);
         assert_eq!(

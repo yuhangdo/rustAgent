@@ -1,8 +1,8 @@
 //! REPL Module - Interactive Read-Eval-Print Loop
 //!
-//! Beautiful REPL interface matching the original Claude Code aesthetic
+//! Beautiful REPL interface matching the original Claude Code aesthetic.
 
-use crate::api::{build_chat_completions_url, ApiClient, ChatMessage};
+use crate::api::{ApiClient, ChatMessage};
 use crate::cli::ui;
 use crate::state::AppState;
 use crate::ultraplan::{process_ultraplan_input, UltraplanCommandHandler, UltraplanInputAction};
@@ -23,11 +23,11 @@ impl Repl {
         }
     }
 
-    pub fn start(&mut self, initial_prompt: Option<String>) -> anyhow::Result<()> {
+    pub async fn start(&mut self, initial_prompt: Option<String>) -> anyhow::Result<()> {
         ui::print_welcome();
 
         if let Some(prompt) = initial_prompt {
-            self.process_input(&prompt)?;
+            self.process_input(&prompt).await?;
         }
 
         let stdin = io::stdin();
@@ -45,7 +45,7 @@ impl Repl {
                 continue;
             }
 
-            if self.maybe_process_ultraplan(input)? {
+            if self.maybe_process_ultraplan(input).await? {
                 continue;
             }
 
@@ -64,97 +64,49 @@ impl Repl {
                 "history" | ".history" => self.print_history(),
                 "reset" | ".reset" => self.reset_conversation(),
                 "config" | ".config" => self.print_config(),
-                _ => self.process_input(input)?,
+                _ => self.process_input(input).await?,
             }
         }
 
         Ok(())
     }
 
-    fn process_input(&mut self, input: &str) -> anyhow::Result<()> {
-        // Show user message with styling
+    async fn process_input(&mut self, input: &str) -> anyhow::Result<()> {
         ui::print_user_message(input);
 
         let client = ApiClient::new(self.state.settings.clone());
-
-        let api_key = match client.get_api_key() {
-            Some(key) => key,
-            None => {
-                ui::print_error("API key not configured\n\nSet it with an environment variable such as GEMINI_API_KEY or OPENROUTER_API_KEY, or run:\n  claude-code config set api_key \"your-api-key\"");
-                return Ok(());
-            }
-        };
+        if client.get_api_key().is_none() {
+            ui::print_error("API key not configured\n\nSet it with an environment variable such as GEMINI_API_KEY or OPENROUTER_API_KEY, or run:\n  claude-code config set api_key \"your-api-key\"");
+            return Ok(());
+        }
 
         self.conversation_history.push(ChatMessage::user(input));
-
-        // Show typing indicator
         ui::print_typing_indicator();
 
         let messages = self.conversation_history.clone();
-        let base_url = client.get_base_url();
-        let model = client.get_model().to_string();
         let max_tokens = self.state.settings.api.max_tokens;
 
-        let request_body = serde_json::json!({
-            "model": model,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "stream": false,
-            "temperature": 0.7
-        });
-
-        let http_client = client.blocking_http_client();
-        let url = build_chat_completions_url(&base_url);
-
-        let mut request_builder = http_client
-            .post(&url)
-            .header("Authorization", format!("Bearer {}", api_key))
-            .header("Content-Type", "application/json");
-        for (name, value) in client.openrouter_headers() {
-            request_builder = request_builder.header(name, value);
-        }
-
-        match request_builder.json(&request_body).send() {
-            Ok(resp) => {
-                if !resp.status().is_success() {
-                    let status = resp.status();
-                    let body = resp.text().unwrap_or_default();
-                    ui::print_error(&format!("API error ({}): {}", status, body));
-                    return Ok(());
+        match client
+            .chat_with_overrides(messages, None, None, Some(max_tokens), Some(0.7))
+            .await
+        {
+            Ok(response) => {
+                if let Some(choice) = response.choices.first() {
+                    if let Some(content) = choice.message.content.as_deref() {
+                        ui::print_claude_message(content);
+                        self.conversation_history
+                            .push(ChatMessage::assistant(content.to_string()));
+                    }
                 }
 
-                let json: serde_json::Value = resp.json().unwrap_or(serde_json::json!({}));
-
-                if let Some(choices) = json.get("choices").and_then(|c| c.as_array()) {
-                    if let Some(choice) = choices.first() {
-                        if let Some(content) = choice
-                            .get("message")
-                            .and_then(|m| m.get("content"))
-                            .and_then(|c| c.as_str())
-                        {
-                            // Print Claude's response with beautiful formatting
-                            ui::print_claude_message(content);
-                            self.conversation_history
-                                .push(ChatMessage::assistant(content.to_string()));
-
-                            // Print token usage if available
-                            if let Some(usage) = json.get("usage") {
-                                if let (Some(prompt), Some(completion)) = (
-                                    usage.get("prompt_tokens").and_then(|t| t.as_u64()),
-                                    usage.get("completion_tokens").and_then(|t| t.as_u64()),
-                                ) {
-                                    let total = prompt + completion;
-                                    println!(
-                                        "  {} {} prompt · {} generated · {} total",
-                                        "◦".truecolor(100, 100, 100),
-                                        prompt.to_string().truecolor(150, 150, 150),
-                                        completion.to_string().truecolor(150, 150, 150),
-                                        total.to_string().truecolor(180, 180, 180)
-                                    );
-                                }
-                            }
-                        }
-                    }
+                if let Some(usage) = response.usage {
+                    println!(
+                        "  {} {} prompt · {} generated · {} total",
+                        "◦".truecolor(100, 100, 100),
+                        usage.prompt_tokens.to_string().truecolor(150, 150, 150),
+                        usage.completion_tokens.to_string().truecolor(150, 150, 150),
+                        usage.total_tokens.to_string().truecolor(180, 180, 180)
+                    );
                 }
             }
             Err(e) => {
@@ -165,7 +117,7 @@ impl Repl {
         Ok(())
     }
 
-    fn maybe_process_ultraplan(&mut self, input: &str) -> anyhow::Result<bool> {
+    async fn maybe_process_ultraplan(&mut self, input: &str) -> anyhow::Result<bool> {
         let decision = process_ultraplan_input(input);
         let UltraplanInputAction::Route(route) = decision.action else {
             return Ok(false);
@@ -174,17 +126,18 @@ impl Repl {
         let session =
             crate::plan_mode::PlanModeSession::new(self.state.settings.working_dir.clone());
         let handler = UltraplanCommandHandler::new(session);
-        let result = futures::executor::block_on(handler.execute(route.clone()))?;
+        let result = handler.execute(route.clone()).await?;
         ui::print_success(&format!(
             "Ultraplan {} mode active",
             result.launch_mode.as_str()
         ));
+
         let enhanced_prompt = format!(
             "{}\n\nUser request: {}",
             result.system_prompt.trim(),
             route.cleaned_prompt
         );
-        self.process_input(&enhanced_prompt)?;
+        self.process_input(&enhanced_prompt).await?;
         Ok(true)
     }
 
@@ -223,12 +176,6 @@ impl Repl {
             println!();
 
             for (i, msg) in self.conversation_history.iter().enumerate() {
-                let (icon, color) = match msg.role.as_str() {
-                    "user" => ("●", "truecolor(255, 140, 66)"),
-                    "assistant" => ("●", "truecolor(147, 112, 219)"),
-                    _ => ("●", "bright_black"),
-                };
-
                 let role_label = match msg.role.as_str() {
                     "user" => "You".truecolor(255, 180, 100),
                     "assistant" => "Claude".truecolor(200, 150, 255),
@@ -260,7 +207,7 @@ impl Repl {
         );
         println!();
 
-        match serde_json::to_string_pretty(&self.state.settings) {
+        match serde_json::to_string_pretty(&self.state.settings.redacted_for_display()) {
             Ok(json) => {
                 for line in json.lines() {
                     println!("  {}", line.bright_white());
@@ -283,11 +230,76 @@ impl Repl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Settings;
+    use futures::FutureExt;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
 
     #[test]
     fn test_repl_creation() {
         let state = AppState::default();
         let repl = Repl::new(state);
         assert!(repl.conversation_history.is_empty());
+    }
+
+    #[tokio::test]
+    async fn process_input_uses_async_http_inside_tokio_runtime() {
+        let response_body = r#"{
+            "id": "chatcmpl-test",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "test-model",
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": "pong"},
+                "finish_reason": "stop"
+            }],
+            "usage": {
+                "prompt_tokens": 1,
+                "completion_tokens": 1,
+                "total_tokens": 2
+            }
+        }"#;
+        let base_url = spawn_openai_chat_server(response_body);
+        let mut settings = Settings::default();
+        settings.api.api_key = Some("test-key".to_string());
+        settings.api.base_url = base_url;
+        settings.api.proxy_url = None;
+        settings.model = "test-model".to_string();
+
+        let mut repl = Repl::new(AppState::new(settings));
+        let result = std::panic::AssertUnwindSafe(repl.process_input("ping"))
+            .catch_unwind()
+            .await;
+
+        assert!(result.is_ok(), "REPL input should not panic inside Tokio");
+        result.unwrap().expect("input processing should complete");
+        assert_eq!(repl.conversation_history.len(), 2);
+        assert_eq!(
+            repl.conversation_history[1].content.as_deref(),
+            Some("pong")
+        );
+    }
+
+    fn spawn_openai_chat_server(response_body: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let address = listener.local_addr().expect("test server address");
+
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept request");
+            let mut buffer = [0_u8; 4096];
+            let _ = stream.read(&mut buffer);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                response_body.len(),
+                response_body
+            );
+            stream
+                .write_all(response.as_bytes())
+                .expect("write response");
+        });
+
+        format!("http://{}", address)
     }
 }

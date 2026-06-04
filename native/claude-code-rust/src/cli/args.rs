@@ -1,6 +1,8 @@
 //! CLI Arguments
 
 use super::CliArgs;
+use futures::StreamExt;
+use std::io::Write;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
@@ -20,10 +22,15 @@ impl Cli {
 
         match &self.command {
             Some(super::Commands::Repl { prompt }) => {
-                self.run_repl(state, prompt.clone())?;
+                self.run_repl(state, prompt.clone()).await?;
             }
-            Some(super::Commands::Query { prompt }) => {
-                self.run_query(state, prompt.clone()).await?;
+            Some(super::Commands::Query {
+                prompt,
+                think,
+                reasoning_effort,
+            }) => {
+                self.run_query(state, prompt.clone(), *think, reasoning_effort.clone())
+                    .await?;
             }
             Some(super::Commands::Config { action }) => {
                 self.run_config(action)?;
@@ -74,7 +81,7 @@ impl Cli {
                 self.run_ultraplan(state, prompt.clone(), *remote).await?;
             }
             None => {
-                self.run_repl(state, None)?;
+                self.run_repl(state, None).await?;
             }
         }
 
@@ -102,17 +109,23 @@ impl Cli {
         println!();
     }
 
-    fn run_repl(
+    async fn run_repl(
         &self,
         state: crate::state::AppState,
         prompt: Option<String>,
     ) -> anyhow::Result<()> {
         let mut repl = crate::cli::repl::Repl::new(state);
-        repl.start(prompt)?;
+        repl.start(prompt).await?;
         Ok(())
     }
 
-    async fn run_query(&self, state: crate::state::AppState, prompt: String) -> anyhow::Result<()> {
+    async fn run_query(
+        &self,
+        state: crate::state::AppState,
+        prompt: String,
+        think: bool,
+        reasoning_effort: Option<String>,
+    ) -> anyhow::Result<()> {
         let client = crate::api::ApiClient::new(state.settings.clone());
 
         if client.get_api_key().is_none() {
@@ -128,6 +141,15 @@ impl Cli {
         let messages = vec![crate::api::ChatMessage::user(&prompt)];
         let max_tokens = state.settings.api.max_tokens;
 
+        if think {
+            let effort = reasoning_effort
+                .or_else(|| state.settings.api.reasoning_effort.clone())
+                .unwrap_or_else(|| "high".to_string());
+            return self
+                .run_query_with_thinking_stream(client, messages, effort)
+                .await;
+        }
+
         let response = client
             .chat_with_overrides(messages, None, None, Some(max_tokens), Some(0.7))
             .await?;
@@ -136,6 +158,71 @@ impl Cli {
             if let Some(content) = choice.message.content.as_deref() {
                 println!("{}", content);
             }
+        }
+
+        Ok(())
+    }
+
+    async fn run_query_with_thinking_stream(
+        &self,
+        client: crate::api::ApiClient,
+        messages: Vec<crate::api::ChatMessage>,
+        effort: String,
+    ) -> anyhow::Result<()> {
+        let response = client
+            .chat_stream_with_reasoning(
+                messages,
+                None,
+                Some(crate::api::ChatReasoningOptions::new(effort)),
+            )
+            .await?;
+
+        let mut stream = response.bytes_stream();
+        let mut assembler = crate::streaming::StreamingAssembler::new();
+        let mut stdout = std::io::stdout();
+        let mut stderr = std::io::stderr();
+        let mut saw_reasoning = false;
+        let mut saw_answer = false;
+        let mut closed_reasoning_section = false;
+
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            for update in assembler.push_bytes(&chunk)? {
+                match update {
+                    crate::streaming::StreamUpdate::ReasoningDelta { delta, .. } => {
+                        if !saw_reasoning {
+                            writeln!(stderr, "[thinking]")?;
+                        }
+                        saw_reasoning = true;
+                        write!(stderr, "{}", delta)?;
+                        stderr.flush()?;
+                    }
+                    crate::streaming::StreamUpdate::AnswerDelta { delta, .. } => {
+                        if saw_reasoning && !closed_reasoning_section {
+                            writeln!(stderr, "\n[/thinking]")?;
+                            closed_reasoning_section = true;
+                        }
+                        saw_answer = true;
+                        write!(stdout, "{}", delta)?;
+                        stdout.flush()?;
+                    }
+                    crate::streaming::StreamUpdate::ToolCallDelta { .. } => {}
+                    crate::streaming::StreamUpdate::Finished { .. } => {}
+                }
+            }
+        }
+
+        if saw_answer {
+            writeln!(stdout)?;
+        }
+
+        if !saw_reasoning {
+            writeln!(
+                stderr,
+                "[thinking unavailable: model did not return reasoning tokens]"
+            )?;
+        } else if !closed_reasoning_section {
+            writeln!(stderr, "\n[/thinking]")?;
         }
 
         Ok(())

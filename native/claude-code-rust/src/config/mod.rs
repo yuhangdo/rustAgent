@@ -193,6 +193,9 @@ impl Settings {
             "openrouter.referer" => settings.api.openrouter_referer = optional_non_empty(value),
             "openrouter.title" => settings.api.openrouter_title = optional_non_empty(value),
             "proxy_url" | "api.proxy_url" => settings.api.proxy_url = optional_non_empty(value),
+            "reasoning_effort" | "api.reasoning_effort" => {
+                settings.api.reasoning_effort = optional_non_empty(value)
+            }
             "memory.enabled" => settings.memory.enabled = value.parse().unwrap_or(true),
             "voice.enabled" => settings.voice.enabled = value.parse().unwrap_or(false),
             "safety.auto_mode" => settings.safety.auto_mode = value.parse().unwrap_or(false),

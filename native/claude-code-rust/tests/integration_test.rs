@@ -2,7 +2,7 @@
 
 use clap::Parser;
 use claude_code_rs::{
-    cli::Cli,
+    cli::{Cli, Commands},
     config::Settings,
     skills::{BuiltinSkills, SkillCategory, SkillContext, SkillExecutor, SkillRegistry},
     tools::ToolRegistry,
@@ -14,6 +14,32 @@ fn test_cli_initialization() {
     // Test that CLI can be parsed
     let cli = Cli::parse_from(vec!["claude-code"]);
     // Should not panic
+}
+
+#[test]
+fn query_cli_parses_deep_thinking_stream_options() {
+    let cli = Cli::parse_from(vec![
+        "claude-code",
+        "query",
+        "--prompt",
+        "hello",
+        "--think",
+        "--reasoning-effort",
+        "high",
+    ]);
+
+    match cli.command {
+        Some(Commands::Query {
+            prompt,
+            think,
+            reasoning_effort,
+        }) => {
+            assert_eq!(prompt, "hello");
+            assert!(think);
+            assert_eq!(reasoning_effort.as_deref(), Some("high"));
+        }
+        other => panic!("expected query command, got {:?}", other),
+    }
 }
 
 #[test]
