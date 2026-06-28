@@ -11,6 +11,7 @@ captures
 build
 app/build
 .tmp
+.worktrees/
 native/claude-code-rust/target
 native/claude-code-rust/.env
 app/src/main/jniLibs/**/libclaude_code_rs.so
