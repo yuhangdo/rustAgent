@@ -226,14 +226,17 @@ try {
         "--lib",
         "--target", $targetConfig.CargoTarget,
         "--no-default-features",
-        "--features", "mobile-bridge",
-        "--",
-        "--crate-type", "cdylib"
+        "--features", "mobile-bridge"
     )
 
     if (-not $Debug) {
         $cargoArgs += "--release"
     }
+
+    $cargoArgs += @(
+        "--",
+        "--crate-type", "cdylib"
+    )
 
     & $cargoPath @cargoArgs
     if ($LASTEXITCODE -ne 0) {
