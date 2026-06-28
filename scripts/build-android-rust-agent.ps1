@@ -222,7 +222,7 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 Push-Location $crateDir
 try {
     $cargoArgs = @(
-        "rustc",
+        "build",
         "--lib",
         "--target", $targetConfig.CargoTarget,
         "--no-default-features",
@@ -232,11 +232,6 @@ try {
     if (-not $Debug) {
         $cargoArgs += "--release"
     }
-
-    $cargoArgs += @(
-        "--",
-        "--crate-type", "cdylib"
-    )
 
     & $cargoPath @cargoArgs
     if ($LASTEXITCODE -ne 0) {

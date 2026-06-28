@@ -3,20 +3,22 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $repoRoot "scripts\build-android-rust-agent.ps1"
 $source = Get-Content -Raw $scriptPath
+$cargoToml = Get-Content -Raw (Join-Path $repoRoot "native\claude-code-rust\Cargo.toml")
 
-$releaseAppend = $source.IndexOf('$cargoArgs += "--release"')
-$rustcSeparator = $source.IndexOf('"--",')
+if ($source -notmatch '"build"') {
+    throw "Android Rust build script must use cargo build so Cargo plans cdylib dependencies correctly."
+}
 
-if ($releaseAppend -lt 0) {
+if ($source -match '"rustc"') {
+    throw "Android Rust build script must not add cdylib through cargo rustc."
+}
+
+if ($source -notmatch '\$cargoArgs \+= "--release"') {
     throw "Android Rust build script does not add Cargo's --release flag."
 }
 
-if ($rustcSeparator -lt 0) {
-    throw "Android Rust build script does not include the cargo rustc separator."
+if ($cargoToml -notmatch 'crate-type\s*=\s*\[[^\]]*"rlib"[^\]]*"cdylib"[^\]]*\]') {
+    throw "Rust library manifest must declare both rlib and cdylib crate types."
 }
 
-if ($releaseAppend -gt $rustcSeparator) {
-    throw "Cargo's --release flag must be added before the cargo rustc -- separator."
-}
-
-Write-Host "Android Rust cargo argument ordering is valid."
+Write-Host "Android Rust cdylib build contract is valid."
