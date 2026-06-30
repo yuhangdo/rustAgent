@@ -1,0 +1,12 @@
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\thiserror-abe90862965b7d33.d: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\aserror.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\display.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\var.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\private.rs D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\thiserror-bef5a2bb2164cbca\out/private.rs
+
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\libthiserror-abe90862965b7d33.rmeta: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\aserror.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\display.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\var.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\private.rs D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\thiserror-bef5a2bb2164cbca\out/private.rs
+
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\lib.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\aserror.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\display.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\var.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.18\src\private.rs:
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\thiserror-bef5a2bb2164cbca\out/private.rs:
+
+# env-dep:OUT_DIR=D:\\work\\rustAgent\\.worktrees\\cc-aligned-tool-system\\native\\claude-code-rust\\mobile-bridge-cdylib\\target\\debug\\build\\thiserror-bef5a2bb2164cbca\\out

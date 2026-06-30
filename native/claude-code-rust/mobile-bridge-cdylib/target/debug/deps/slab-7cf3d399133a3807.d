@@ -1,0 +1,6 @@
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\slab-7cf3d399133a3807.d: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\builder.rs
+
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\libslab-7cf3d399133a3807.rmeta: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\builder.rs
+
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\lib.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\slab-0.4.12\src\builder.rs:

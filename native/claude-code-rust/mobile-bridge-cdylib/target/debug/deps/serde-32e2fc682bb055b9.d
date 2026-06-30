@@ -1,0 +1,12 @@
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\serde-32e2fc682bb055b9.d: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\integer128.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\mod.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\de.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\ser.rs D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\serde-d368b8f966108004\out/private.rs
+
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\deps\libserde-32e2fc682bb055b9.rmeta: C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\lib.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\integer128.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\mod.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\de.rs C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\ser.rs D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\serde-d368b8f966108004\out/private.rs
+
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\lib.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\integer128.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\mod.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\de.rs:
+C:\Users\wangy\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.228\src\private\ser.rs:
+D:\work\rustAgent\.worktrees\cc-aligned-tool-system\native\claude-code-rust\mobile-bridge-cdylib\target\debug\build\serde-d368b8f966108004\out/private.rs:
+
+# env-dep:OUT_DIR=D:\\work\\rustAgent\\.worktrees\\cc-aligned-tool-system\\native\\claude-code-rust\\mobile-bridge-cdylib\\target\\debug\\build\\serde-d368b8f966108004\\out

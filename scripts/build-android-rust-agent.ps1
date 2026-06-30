@@ -7,6 +7,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $crateDir = Join-Path $repoRoot "native\claude-code-rust"
+$wrapperManifestPath = Join-Path $crateDir "mobile-bridge-cdylib\Cargo.toml"
 $jniRoot = Join-Path $repoRoot "app\src\main\jniLibs"
 
 function Resolve-ExecutablePath {
@@ -223,10 +224,10 @@ Push-Location $crateDir
 try {
     $cargoArgs = @(
         "build",
-        "--lib",
+        "--manifest-path", $wrapperManifestPath,
+        "--target-dir", (Join-Path $crateDir "target"),
         "--target", $targetConfig.CargoTarget,
-        "--no-default-features",
-        "--features", "mobile-bridge"
+        "--lib"
     )
 
     if (-not $Debug) {
@@ -238,7 +239,7 @@ try {
         throw "cargo build failed with exit code $LASTEXITCODE."
     }
 
-    $builtLibPath = Join-Path $crateDir "target\$($targetConfig.CargoTarget)\$profile\libclaude_code_rs.so"
+    $builtLibPath = Join-Path $crateDir "target\$($targetConfig.CargoTarget)\$profile\libclaude_code_mobile_bridge.so"
     if (-not (Test-Path $builtLibPath)) {
         throw "Expected native library was not produced: $builtLibPath"
     }

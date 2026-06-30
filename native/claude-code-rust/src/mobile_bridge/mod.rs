@@ -1024,31 +1024,6 @@ pub fn ensure_mobile_bridge_server_started(default_workspace_root: PathBuf) -> R
         .ok_or_else(|| anyhow!("Android bridge server failed to initialize"))
 }
 
-#[cfg(feature = "mobile-bridge")]
-#[cfg(target_os = "android")]
-#[no_mangle]
-pub extern "system" fn Java_com_yuhangdo_rustagent_runtime_RustEmbeddedRuntimeBridge_nativeEnsureServerStarted(
-    mut env: jni::JNIEnv,
-    _class: jni::objects::JClass,
-    app_storage_dir: jni::objects::JString,
-) -> jni::sys::jint {
-    let workspace_root = env
-        .get_string(&app_storage_dir)
-        .map(|value| value.to_string_lossy().into_owned())
-        .map(PathBuf::from);
-
-    match workspace_root
-        .map_err(|error| anyhow!("Failed to read Android storage dir: {}", error))
-        .and_then(ensure_mobile_bridge_server_started)
-    {
-        Ok(port) => port as jni::sys::jint,
-        Err(error) => {
-            let _ = env.throw_new("java/lang/IllegalStateException", error.to_string());
-            0
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
