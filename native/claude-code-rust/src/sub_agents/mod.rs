@@ -365,6 +365,7 @@ impl SubAgentRunner for RuntimeSubAgentRunner {
         let outcome = runtime
             .execute(
                 AgentExecutionRequest {
+                    run_id: uuid::Uuid::new_v4().to_string(),
                     system_prompt: render_agent_system_prompt(&request.definition, request.forked),
                     history: request.history.clone(),
                     workspace_root: request.workspace_root,
@@ -397,6 +398,10 @@ impl SubAgentRunner for RuntimeSubAgentRunner {
                 })
             }
             AgentExecutionOutcome::Cancelled => Err(anyhow!("sub_agent_cancelled")),
+            AgentExecutionOutcome::AwaitingApproval(pending) => Err(anyhow!(
+                "sub_agent_awaiting_approval:{}",
+                pending.pending.approval_id
+            )),
         }
     }
 }

@@ -16,6 +16,7 @@ use crate::query_engine::budget::BudgetState;
 use crate::query_engine::cost::SessionUsageTotals;
 use crate::query_engine::session::QueryRunStatus;
 use crate::token_budget::TokenBudgetState;
+use crate::tools::{PendingToolApproval, PermissionDecision, PermissionRuleScope};
 
 const GLOBAL_TURN_KEY: &str = "__global__";
 
@@ -50,6 +51,14 @@ pub enum TranscriptEvent {
         call_id: String,
         tool_name: String,
         error_summary: String,
+    },
+    ToolApprovalRequested {
+        pending: PendingToolApproval,
+    },
+    ToolApprovalDecision {
+        approval_id: String,
+        decision: PermissionDecision,
+        scope: PermissionRuleScope,
     },
     MemorySurfaced {
         paths: Vec<String>,
@@ -239,6 +248,7 @@ pub struct TranscriptReplay {
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
     pub event_count: usize,
+    pub pending_approvals: Vec<PendingToolApproval>,
 }
 
 impl Default for TranscriptReplay {
@@ -261,6 +271,7 @@ impl Default for TranscriptReplay {
             created_at: None,
             updated_at: None,
             event_count: 0,
+            pending_approvals: Vec::new(),
         }
     }
 }
@@ -422,6 +433,9 @@ impl TranscriptStore {
                         .push(ChatMessage::tool(call_id.clone(), output.clone()));
                     replay.last_run_status = QueryRunStatus::Running;
                     pending_run = true;
+                    replay
+                        .pending_approvals
+                        .retain(|pending| pending.tool_call_id != *call_id);
                 }
                 TranscriptEvent::ToolCallFailed {
                     call_id,
@@ -437,6 +451,33 @@ impl TranscriptStore {
                         .push(ChatMessage::tool(call_id.clone(), payload.to_string()));
                     replay.last_run_status = QueryRunStatus::Running;
                     replay.last_error = Some(error_summary.clone());
+                    pending_run = true;
+                    replay
+                        .pending_approvals
+                        .retain(|pending| pending.tool_call_id != *call_id);
+                }
+                TranscriptEvent::ToolApprovalRequested { pending } => {
+                    replay
+                        .pending_approvals
+                        .retain(|existing| existing.approval_id != pending.approval_id);
+                    replay.pending_approvals.push(pending.clone());
+                    replay.last_run_status = QueryRunStatus::AwaitingApproval;
+                    replay.last_error = None;
+                    pending_run = false;
+                }
+                TranscriptEvent::ToolApprovalDecision {
+                    approval_id,
+                    decision,
+                    ..
+                } => {
+                    if let Some(pending) = replay
+                        .pending_approvals
+                        .iter_mut()
+                        .find(|pending| pending.approval_id == *approval_id)
+                    {
+                        pending.decision = Some(*decision);
+                    }
+                    replay.last_run_status = QueryRunStatus::Running;
                     pending_run = true;
                 }
                 TranscriptEvent::MemorySurfaced { .. }
@@ -629,7 +670,13 @@ impl TranscriptStore {
             }
         }
 
-        if pending_run {
+        if replay
+            .pending_approvals
+            .iter()
+            .any(|pending| pending.decision.is_none())
+        {
+            replay.last_run_status = QueryRunStatus::AwaitingApproval;
+        } else if pending_run {
             replay.last_run_status = QueryRunStatus::Interrupted;
         }
 

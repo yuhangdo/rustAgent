@@ -41,7 +41,11 @@ use crate::token_budget::{
     rough_count_tools, BudgetSource, TokenBudgetDecision, TokenBudgetState,
     DEFAULT_MAX_OUTPUT_TOKENS, POST_COMPACT_TOKEN_BUDGET,
 };
-use crate::tools::{ToolError, ToolOutput, ToolRegistry};
+use crate::tools::{
+    ArtifactStore, PendingToolApproval, PermissionDecision, PermissionPolicy, ToolExecutionOutcome,
+    ToolExecutionRequest, ToolExecutor, ToolOutput, ToolRegistry, ToolResult, ToolResultStatus,
+    WorkspaceGrant,
+};
 
 const DEFAULT_MAX_ITERATIONS: usize = 8;
 const MAX_ALLOWED_ITERATIONS: usize = 24;
@@ -58,6 +62,7 @@ const FULL_COMPACT_SUMMARIZER_MAX_MESSAGE_CHARS: usize = 1_200;
 
 #[derive(Debug, Clone)]
 pub struct AgentExecutionRequest {
+    pub run_id: String,
     pub system_prompt: String,
     pub history: Vec<ChatMessage>,
     pub workspace_root: PathBuf,
@@ -82,7 +87,16 @@ pub struct AgentExecutionResult {
 #[derive(Debug, Clone)]
 pub enum AgentExecutionOutcome {
     Completed(AgentExecutionResult),
+    AwaitingApproval(AgentPendingApproval),
     Cancelled,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentPendingApproval {
+    pub pending: PendingToolApproval,
+    pub reasoning: String,
+    pub usage_records: Vec<AgentUsageRecord>,
+    pub token_budget_state: Option<TokenBudgetState>,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +129,9 @@ pub enum AgentEvent {
         tool_call_id: String,
         tool_name: String,
         error_summary: String,
+    },
+    ToolApprovalRequested {
+        pending: PendingToolApproval,
     },
     MemorySurfaced {
         paths: Vec<String>,
@@ -237,6 +254,7 @@ pub struct AgentRuntime {
     auto_memory_directory: Option<PathBuf>,
     plan_mode_session: PlanModeSession,
     auto_mode_session: AutoModeSession,
+    permission_policy: PermissionPolicy,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -271,10 +289,33 @@ pub struct AgentUsageRecord {
 
 impl AgentRuntime {
     pub fn new(settings: Settings) -> Self {
-        Self::new_with_tool_registry(settings, ToolRegistry::new())
+        Self::new_with_permission_policy(settings, PermissionPolicy::default())
     }
 
-    pub fn new_with_tool_registry(settings: Settings, mut tool_registry: ToolRegistry) -> Self {
+    pub fn new_with_permission_policy(
+        settings: Settings,
+        permission_policy: PermissionPolicy,
+    ) -> Self {
+        Self::new_with_tool_registry_and_permission_policy(
+            settings,
+            ToolRegistry::new(),
+            permission_policy,
+        )
+    }
+
+    pub fn new_with_tool_registry(settings: Settings, tool_registry: ToolRegistry) -> Self {
+        Self::new_with_tool_registry_and_permission_policy(
+            settings,
+            tool_registry,
+            PermissionPolicy::default(),
+        )
+    }
+
+    pub fn new_with_tool_registry_and_permission_policy(
+        settings: Settings,
+        mut tool_registry: ToolRegistry,
+        permission_policy: PermissionPolicy,
+    ) -> Self {
         let max_response_tokens = settings.api.max_tokens;
         let working_dir = settings.working_dir.clone();
         let memory_enabled = settings.memory.enabled;
@@ -296,6 +337,7 @@ impl AgentRuntime {
             auto_memory_directory,
             plan_mode_session,
             auto_mode_session,
+            permission_policy,
         }
     }
 
@@ -317,6 +359,7 @@ impl AgentRuntime {
         tool_call_hook: &dyn AgentToolCallHook,
     ) -> Result<AgentExecutionOutcome> {
         let AgentExecutionRequest {
+            run_id,
             system_prompt,
             history,
             workspace_root,
@@ -372,7 +415,8 @@ impl AgentRuntime {
             let context_window_tokens = self.context_window_tokens();
             TokenBudgetState::new(context_window_tokens, self.max_response_tokens)
         });
-        let quick_path_executor = QuickPathExecutor::new(&self.client, &self.tool_registry);
+        let quick_path_executor =
+            QuickPathExecutor::new(&self.client, &self.tool_registry, &self.permission_policy);
 
         let auto_mode_active_for_run = auto_mode_status.active;
         if !auto_mode_active_for_run
@@ -384,6 +428,7 @@ impl AgentRuntime {
             let quick_path_outcome = quick_path_executor
                 .execute(
                     QuickPathRequest {
+                        run_id: &run_id,
                         system_prompt: &system_prompt,
                         hint: execution_mode_hint,
                         history: &prompt_state.history,
@@ -445,6 +490,29 @@ impl AgentRuntime {
                 }
                 QuickPathExecution::Cancelled => {
                     return Ok(AgentExecutionOutcome::Cancelled);
+                }
+                QuickPathExecution::AwaitingApproval {
+                    pending,
+                    usage_records: quick_usage_records,
+                } => {
+                    usage_records.extend(
+                        quick_usage_records
+                            .into_iter()
+                            .map(|usage| turn_usage_record(usage.as_ref())),
+                    );
+                    event_handler
+                        .on_event(AgentEvent::ToolApprovalRequested {
+                            pending: pending.clone(),
+                        })
+                        .await;
+                    return Ok(AgentExecutionOutcome::AwaitingApproval(
+                        AgentPendingApproval {
+                            pending,
+                            reasoning: latest_reasoning,
+                            usage_records,
+                            token_budget_state: Some(token_budget_state.clone()),
+                        },
+                    ));
                 }
             }
         }
@@ -680,12 +748,39 @@ impl AgentRuntime {
                         })
                         .await;
 
-                    match self
-                        .tool_registry
-                        .execute(&tool_name, normalized_arguments)
+                    let mut permission_policy = self.permission_policy.clone();
+                    if plan_mode_status.mode == PlanMode::Plan {
+                        permission_policy.set_plan_mode(true);
+                    }
+                    if self.auto_mode_session.is_active().await {
+                        if let Some(access) =
+                            self.tool_registry.get(&tool_name).map(|tool| tool.access())
+                        {
+                            permission_policy.set_auto_decision(access, PermissionDecision::Allow);
+                        }
+                    }
+                    let artifact_store = ArtifactStore::new(
+                        workspace_root.join(".claude-code").join("tool-artifacts"),
+                    )?;
+                    let tool_executor = ToolExecutor::new(
+                        &self.tool_registry,
+                        &permission_policy,
+                        WorkspaceGrant::new(&workspace_root)?,
+                        artifact_store,
+                    );
+                    match tool_executor
+                        .execute(ToolExecutionRequest::new(
+                            &run_id,
+                            &tool_call.id,
+                            &tool_name,
+                            normalized_arguments,
+                        ))
                         .await
                     {
-                        Ok(output) => {
+                        ToolExecutionOutcome::Completed(result)
+                            if result.status == ToolResultStatus::Success =>
+                        {
+                            let output = compatibility_output(&result);
                             let tool_content = tool_output_message(&output);
                             let stop_for_plan_approval =
                                 should_stop_for_plan_approval(&tool_name, &output);
@@ -721,23 +816,34 @@ impl AgentRuntime {
                                 ));
                             }
                         }
-                        Err(error) => {
-                            let error_payload = json!({
-                                "success": false,
-                                "error": error.message,
-                                "code": error.code,
-                            });
+                        ToolExecutionOutcome::Completed(result) => {
+                            let error_payload = structured_tool_result_message(&result);
                             prompt_state.history.push(ChatMessage::tool(
                                 tool_call.id.clone(),
-                                error_payload.to_string(),
+                                error_payload.clone(),
                             ));
                             event_handler
                                 .on_event(AgentEvent::ToolCallFailed {
                                     tool_call_id: tool_call.id.clone(),
                                     tool_name,
-                                    error_summary: format_tool_error(&error),
+                                    error_summary: result.model_text,
                                 })
                                 .await;
+                        }
+                        ToolExecutionOutcome::AwaitingApproval(pending) => {
+                            event_handler
+                                .on_event(AgentEvent::ToolApprovalRequested {
+                                    pending: pending.clone(),
+                                })
+                                .await;
+                            return Ok(AgentExecutionOutcome::AwaitingApproval(
+                                AgentPendingApproval {
+                                    pending,
+                                    reasoning: latest_reasoning,
+                                    usage_records,
+                                    token_budget_state: Some(token_budget_state.clone()),
+                                },
+                            ));
                         }
                     }
                 }
@@ -1732,11 +1838,23 @@ fn tool_output_message(output: &ToolOutput) -> String {
     summarize_text(&output.content, MAX_TOOL_PAYLOAD_CHARS)
 }
 
-fn format_tool_error(error: &ToolError) -> String {
-    match &error.code {
-        Some(code) => format!("{} ({})", error.message, code),
-        None => error.message.clone(),
+fn compatibility_output(result: &ToolResult) -> ToolOutput {
+    ToolOutput {
+        output_type: "text".to_string(),
+        content: result.model_text.clone(),
+        metadata: result.metadata.clone(),
     }
+}
+
+fn structured_tool_result_message(result: &ToolResult) -> String {
+    json!({
+        "success": false,
+        "status": result.status,
+        "error": result.model_text,
+        "code": result.error_code,
+        "artifacts": result.artifacts,
+    })
+    .to_string()
 }
 
 fn summarize_text(value: &str, max_chars: usize) -> String {

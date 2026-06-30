@@ -15,6 +15,7 @@ pub enum QueryRunStatus {
     Cancelled,
     Failed,
     Interrupted,
+    AwaitingApproval,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +71,7 @@ pub struct QuerySessionSnapshot {
     pub last_run_status: QueryRunStatus,
     pub last_error: Option<String>,
     pub messages: Vec<ChatMessage>,
+    pub pending_approvals: Vec<crate::tools::PendingToolApproval>,
 }
 
 #[cfg(test)]

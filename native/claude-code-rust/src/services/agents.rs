@@ -350,6 +350,7 @@ Be thorough and systematic. Focus on finding and reporting issues."#.to_string()
         let outcome = runtime
             .execute(
                 crate::agent_runtime::AgentExecutionRequest {
+                    run_id: uuid::Uuid::new_v4().to_string(),
                     system_prompt: agent.system_prompt.clone(),
                     history: vec![crate::api::ChatMessage::user(prompt.to_string())],
                     workspace_root: state.settings.working_dir.clone(),
@@ -371,6 +372,10 @@ Be thorough and systematic. Focus on finding and reporting issues."#.to_string()
             crate::agent_runtime::AgentExecutionOutcome::Cancelled => {
                 Ok("Agent run cancelled.".to_string())
             }
+            crate::agent_runtime::AgentExecutionOutcome::AwaitingApproval(pending) => Ok(format!(
+                "Agent run is awaiting approval {}.",
+                pending.pending.approval_id
+            )),
         }
     }
 

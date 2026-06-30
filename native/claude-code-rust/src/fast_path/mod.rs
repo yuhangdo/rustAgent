@@ -9,7 +9,10 @@ use serde_json::{json, Value};
 use crate::agent_runtime::{AgentCancellation, AgentEvent, AgentEventHandler};
 use crate::api::{ApiClient, ChatMessage, ToolCall, ToolCallFunction, Usage};
 use crate::token_budget::ProviderKind;
-use crate::tools::{ToolError, ToolOutput, ToolRegistry};
+use crate::tools::{
+    ArtifactStore, PendingToolApproval, PermissionPolicy, ToolExecutionOutcome,
+    ToolExecutionRequest, ToolExecutor, ToolRegistry, ToolResultStatus, WorkspaceGrant,
+};
 
 const MAX_QUICK_STEPS: usize = 3;
 const MAX_QUICK_BATCHES: usize = 2;
@@ -70,6 +73,7 @@ pub struct QuickToolStep {
 }
 
 pub struct QuickPathRequest<'a> {
+    pub run_id: &'a str,
     pub system_prompt: &'a str,
     pub hint: ExecutionModeHint,
     pub history: &'a [ChatMessage],
@@ -92,6 +96,10 @@ pub enum QuickPathExecution {
         usage_records: Vec<Option<Usage>>,
     },
     Cancelled,
+    AwaitingApproval {
+        pending: PendingToolApproval,
+        usage_records: Vec<Option<Usage>>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -137,16 +145,27 @@ struct ExecutedQuickStep {
     failed: bool,
 }
 
+enum QuickStepExecution {
+    Completed(ExecutedQuickStep),
+    AwaitingApproval(PendingToolApproval),
+}
+
 pub struct QuickPathExecutor<'a> {
     client: &'a ApiClient,
     tool_registry: &'a ToolRegistry,
+    permission_policy: &'a PermissionPolicy,
 }
 
 impl<'a> QuickPathExecutor<'a> {
-    pub fn new(client: &'a ApiClient, tool_registry: &'a ToolRegistry) -> Self {
+    pub fn new(
+        client: &'a ApiClient,
+        tool_registry: &'a ToolRegistry,
+        permission_policy: &'a PermissionPolicy,
+    ) -> Self {
         Self {
             client,
             tool_registry,
+            permission_policy,
         }
     }
 
@@ -257,13 +276,21 @@ impl<'a> QuickPathExecutor<'a> {
             }
 
             let results = join_all(batch.into_iter().map(|step| async {
-                self.execute_step(step, request.workspace_root, event_handler)
+                self.execute_step(step, request.run_id, request.workspace_root, event_handler)
                     .await
             }))
             .await;
 
             for result in results {
-                executed_steps.push(result?);
+                match result? {
+                    QuickStepExecution::Completed(step) => executed_steps.push(step),
+                    QuickStepExecution::AwaitingApproval(pending) => {
+                        return Ok(QuickPathExecution::AwaitingApproval {
+                            pending,
+                            usage_records,
+                        });
+                    }
+                }
             }
         }
 
@@ -482,9 +509,10 @@ impl<'a> QuickPathExecutor<'a> {
     async fn execute_step(
         &self,
         step: QuickToolStep,
+        run_id: &str,
         workspace_root: &Path,
         event_handler: &dyn AgentEventHandler,
-    ) -> Result<ExecutedQuickStep> {
+    ) -> Result<QuickStepExecution> {
         let tool_call_id = format!("quick_{}", step.id);
         let normalized_input = normalize_tool_input(&step.tool, step.input.clone(), workspace_root);
         validate_step_input_for_workspace(&step, workspace_root)?;
@@ -497,13 +525,25 @@ impl<'a> QuickPathExecutor<'a> {
             })
             .await;
 
-        let output = self
-            .tool_registry
-            .execute(&step.tool, normalized_input.clone())
+        let executor = ToolExecutor::new(
+            self.tool_registry,
+            self.permission_policy,
+            WorkspaceGrant::new(workspace_root)?,
+            ArtifactStore::new(workspace_root.join(".claude-code").join("tool-artifacts"))?,
+        );
+        let output = executor
+            .execute(ToolExecutionRequest::new(
+                run_id,
+                &tool_call_id,
+                &step.tool,
+                normalized_input.clone(),
+            ))
             .await;
         let (output_message, failed) = match output {
-            Ok(output) => {
-                let content = tool_output_message(&output);
+            ToolExecutionOutcome::Completed(result)
+                if result.status == ToolResultStatus::Success =>
+            {
+                let content = result.model_text;
                 event_handler
                     .on_event(AgentEvent::ToolCallCompleted {
                         tool_call_id: tool_call_id.clone(),
@@ -514,24 +554,29 @@ impl<'a> QuickPathExecutor<'a> {
                     .await;
                 (content, false)
             }
-            Err(error) => {
+            ToolExecutionOutcome::Completed(result) => {
                 let payload = json!({
                     "success": false,
-                    "error": error.message,
-                    "code": error.code,
+                    "status": result.status,
+                    "error": result.model_text,
+                    "code": result.error_code,
+                    "artifacts": result.artifacts,
                 });
                 event_handler
                     .on_event(AgentEvent::ToolCallFailed {
                         tool_call_id: tool_call_id.clone(),
                         tool_name: step.tool.clone(),
-                        error_summary: format_tool_error(&error),
+                        error_summary: payload.to_string(),
                     })
                     .await;
                 (payload.to_string(), true)
             }
+            ToolExecutionOutcome::AwaitingApproval(pending) => {
+                return Ok(QuickStepExecution::AwaitingApproval(pending));
+            }
         };
 
-        Ok(ExecutedQuickStep {
+        Ok(QuickStepExecution::Completed(ExecutedQuickStep {
             tool_call: ToolCall {
                 id: tool_call_id.clone(),
                 r#type: "function".to_string(),
@@ -544,7 +589,7 @@ impl<'a> QuickPathExecutor<'a> {
             normalized_input,
             output_message,
             failed,
-        })
+        }))
     }
 }
 
@@ -1544,17 +1589,6 @@ fn resolve_workspace_path(workspace_root: &Path, raw: &str) -> String {
         candidate.display().to_string()
     } else {
         workspace_root.join(candidate).display().to_string()
-    }
-}
-
-fn tool_output_message(output: &ToolOutput) -> String {
-    summarize_text(&output.content, MAX_TOOL_OUTPUT_CHARS)
-}
-
-fn format_tool_error(error: &ToolError) -> String {
-    match &error.code {
-        Some(code) => format!("{} ({})", error.message, code),
-        None => error.message.clone(),
     }
 }
 

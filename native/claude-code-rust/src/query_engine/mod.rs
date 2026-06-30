@@ -4,11 +4,13 @@ pub mod file_history;
 pub mod session;
 pub mod transcript;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::sync::RwLock;
 
 use crate::agent_runtime::{
     AgentCancellation, AgentEvent, AgentEventHandler, AgentExecutionOutcome, AgentExecutionRequest,
@@ -18,6 +20,10 @@ use crate::api::ChatMessage;
 use crate::compact::{full_compact, CompactDirection};
 use crate::config::Settings;
 use crate::fast_path::ExecutionModeHint;
+use crate::tools::{
+    ArtifactStore, PermissionDecision, PermissionPolicy, PermissionRule, PermissionRuleScope,
+    ToolExecutionOutcome, ToolExecutionRequest, ToolExecutor, ToolRegistry, WorkspaceGrant,
+};
 
 pub use budget::{BudgetDecision, BudgetState, BudgetTracker};
 pub use cost::{
@@ -32,6 +38,7 @@ pub struct QueryEngine {
     root: PathBuf,
     soft_budget_usd: Option<f64>,
     hard_budget_usd: Option<f64>,
+    session_permission_rules: RwLock<HashMap<String, Vec<PermissionRule>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -61,6 +68,7 @@ impl QueryEngine {
             root,
             soft_budget_usd: None,
             hard_budget_usd: None,
+            session_permission_rules: RwLock::new(HashMap::new()),
         }
     }
 
@@ -148,14 +156,19 @@ impl QueryEngine {
         } else {
             None
         };
+        let permission_policy = self.load_permission_policy(&request.session_id).await?;
         let runtime = if coordinator_mode {
             let mut registry = crate::tools::ToolRegistry::empty();
             for tool in crate::orchestration::coordinator_tools(request.settings.clone()) {
                 registry.register(tool);
             }
-            AgentRuntime::new_with_tool_registry(request.settings.clone(), registry)
+            AgentRuntime::new_with_tool_registry_and_permission_policy(
+                request.settings.clone(),
+                registry,
+                permission_policy,
+            )
         } else {
-            AgentRuntime::new(request.settings.clone())
+            AgentRuntime::new_with_permission_policy(request.settings.clone(), permission_policy)
         };
         let transcript_store = self.transcript_store(&request.session_id);
         let already_surfaced_memory_paths = transcript_store.surfaced_memory_paths().await?;
@@ -179,6 +192,7 @@ impl QueryEngine {
         let outcome = runtime
             .execute_with_hook(
                 AgentExecutionRequest {
+                    run_id: request.run_id.clone(),
                     system_prompt,
                     history: session.messages.clone(),
                     workspace_root: request.workspace_root.clone(),
@@ -207,6 +221,9 @@ impl QueryEngine {
                         },
                     )
                     .await?;
+            }
+            Ok(AgentExecutionOutcome::AwaitingApproval(_pending)) => {
+                // The event handler persisted the complete pending call before suspension.
             }
             Ok(AgentExecutionOutcome::Completed(result)) => {
                 transcript_store
@@ -301,6 +318,160 @@ impl QueryEngine {
         Ok(envelope)
     }
 
+    pub async fn resolve_tool_approval(
+        &self,
+        session_id: &str,
+        approval_id: &str,
+        decision: PermissionDecision,
+        scope: PermissionRuleScope,
+        settings: Settings,
+    ) -> Result<QuerySessionSnapshot> {
+        if decision == PermissionDecision::Ask {
+            return Err(anyhow!("Ask is not a valid approval resolution"));
+        }
+        let replay = self.transcript_store(session_id).replay().await?;
+        let pending = replay
+            .pending_approvals
+            .iter()
+            .find(|pending| pending.approval_id == approval_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Unknown pending approval: {approval_id}"))?;
+        if pending.decision.is_some() {
+            return Err(anyhow!("Approval has already been resolved: {approval_id}"));
+        }
+
+        let store = self.transcript_store(session_id);
+        store
+            .append_with_turn(
+                Some(pending.run_id.clone()),
+                &TranscriptEvent::ToolApprovalDecision {
+                    approval_id: approval_id.to_string(),
+                    decision,
+                    scope,
+                },
+            )
+            .await?;
+
+        if scope != PermissionRuleScope::Once {
+            let mut rule =
+                PermissionRule::for_tool(pending.request.tool_name.clone(), decision, scope);
+            if pending.request.paths.len() == 1 {
+                rule.path_prefix = pending.request.paths.first().cloned();
+            }
+            self.store_permission_rule(session_id, rule).await?;
+        }
+
+        if decision == PermissionDecision::Deny {
+            store
+                .append_with_turn(
+                    Some(pending.run_id.clone()),
+                    &TranscriptEvent::ToolCallCompleted {
+                        call_id: pending.tool_call_id.clone(),
+                        tool_name: pending.request.tool_name.clone(),
+                        output: serde_json::json!({
+                            "success": false,
+                            "status": "denied",
+                            "code": "permission_denied",
+                            "error": "Tool execution denied by user"
+                        })
+                        .to_string(),
+                    },
+                )
+                .await?;
+            return self.resume_session(session_id).await;
+        }
+
+        let workspace_root = replay
+            .workspace_root
+            .clone()
+            .ok_or_else(|| anyhow!("Session has no workspace root"))?;
+        let mut registry = ToolRegistry::new();
+        registry.register_plan_mode_tools(crate::plan_mode::PlanModeSession::new(
+            workspace_root.clone(),
+        ));
+        registry.register_sub_agent_tools(settings);
+        let mut policy = self.load_permission_policy(session_id).await?;
+        policy.record_once(
+            pending.request.request_id.clone(),
+            PermissionDecision::Allow,
+        );
+        let executor = ToolExecutor::new(
+            &registry,
+            &policy,
+            WorkspaceGrant::new(&workspace_root)?,
+            ArtifactStore::new(self.session_root(session_id).join("artifacts"))?,
+        );
+        let result = executor
+            .execute(ToolExecutionRequest::new(
+                &pending.run_id,
+                &pending.tool_call_id,
+                &pending.request.tool_name,
+                pending.input.clone(),
+            ))
+            .await;
+
+        let output = match result {
+            ToolExecutionOutcome::Completed(result) => serde_json::to_string(&result)?,
+            ToolExecutionOutcome::AwaitingApproval(_) => {
+                return Err(anyhow!(
+                    "Resolved approval unexpectedly requested approval again"
+                ));
+            }
+        };
+        store
+            .append_with_turn(
+                Some(pending.run_id),
+                &TranscriptEvent::ToolCallCompleted {
+                    call_id: pending.tool_call_id,
+                    tool_name: pending.request.tool_name,
+                    output,
+                },
+            )
+            .await?;
+        self.resume_session(session_id).await
+    }
+
+    async fn load_permission_policy(&self, session_id: &str) -> Result<PermissionPolicy> {
+        let mut policy = PermissionPolicy::default();
+        let path = self.session_root(session_id).join("permissions.json");
+        if let Ok(content) = tokio::fs::read_to_string(path).await {
+            for rule in serde_json::from_str::<Vec<PermissionRule>>(&content)? {
+                policy.add_rule(rule);
+            }
+        }
+        if let Some(rules) = self.session_permission_rules.read().await.get(session_id) {
+            for rule in rules {
+                policy.add_rule(rule.clone());
+            }
+        }
+        Ok(policy)
+    }
+
+    async fn store_permission_rule(&self, session_id: &str, rule: PermissionRule) -> Result<()> {
+        match rule.scope {
+            PermissionRuleScope::Once => {}
+            PermissionRuleScope::Session => {
+                self.session_permission_rules
+                    .write()
+                    .await
+                    .entry(session_id.to_string())
+                    .or_default()
+                    .push(rule);
+            }
+            PermissionRuleScope::Persisted => {
+                let path = self.session_root(session_id).join("permissions.json");
+                let mut rules = match tokio::fs::read_to_string(&path).await {
+                    Ok(content) => serde_json::from_str::<Vec<PermissionRule>>(&content)?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                    Err(error) => return Err(error.into()),
+                };
+                rules.push(rule);
+                tokio::fs::write(path, serde_json::to_vec_pretty(&rules)?).await?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn resume_session(&self, session_id: &str) -> Result<QuerySessionSnapshot> {
         let replay = self.transcript_store(session_id).replay().await?;
         let mut metadata = match self.load_metadata(session_id).await? {
@@ -365,6 +536,7 @@ impl QueryEngine {
             last_run_status: metadata.last_run_status,
             last_error: metadata.last_error,
             messages: replay.messages,
+            pending_approvals: replay.pending_approvals,
         })
     }
 
@@ -472,6 +644,7 @@ impl QueryEngine {
             last_run_status: metadata.last_run_status,
             last_error: metadata.last_error,
             messages: Vec::new(),
+            pending_approvals: Vec::new(),
         })
     }
 
@@ -730,6 +903,17 @@ impl AgentEventHandler for PersistingEventHandler<'_> {
                             call_id: tool_call_id.clone(),
                             tool_name: tool_name.clone(),
                             error_summary: error_summary.clone(),
+                        },
+                    )
+                    .await;
+            }
+            AgentEvent::ToolApprovalRequested { pending } => {
+                let _ = self
+                    .transcript_store
+                    .append_with_turn(
+                        Some(self.turn_id.clone()),
+                        &TranscriptEvent::ToolApprovalRequested {
+                            pending: pending.clone(),
                         },
                     )
                     .await;
