@@ -1,7 +1,9 @@
 //! Tools Module - File operations, commands, search, etc.
 
+pub mod artifact;
 pub mod contracts;
 pub mod execute_command;
+pub mod executor;
 pub mod file_edit;
 pub mod file_read;
 pub mod file_write;
@@ -9,17 +11,23 @@ pub mod git_operations;
 pub mod list_files;
 pub mod note_edit;
 pub mod permission;
+pub mod result;
 pub mod schema;
 pub mod search;
 pub mod task_management;
 pub mod workspace;
 
+pub use artifact::ArtifactStore;
 pub use contracts::{
     InterruptBehavior, ToolConcurrency, ToolPathAccess, ToolPathField, ToolRenderKind, ToolSource,
     ToolSpec,
 };
 
 pub use execute_command::ExecuteCommandTool;
+pub use executor::{
+    NoopToolCancellation, NoopToolProgressSink, ToolCancellation, ToolExecutionContext,
+    ToolExecutionOutcome, ToolExecutionRequest, ToolExecutor, ToolProgress, ToolProgressSink,
+};
 pub use file_edit::FileEditTool;
 pub use file_read::FileReadTool;
 pub use file_write::FileWriteTool;
@@ -30,6 +38,7 @@ pub use permission::{
     PendingToolApproval, PermissionDecision, PermissionPolicy, PermissionRule, PermissionRuleScope,
     ToolPermissionRequest,
 };
+pub use result::{ArtifactRef, ToolContentBlock, ToolResult, ToolResultStatus};
 pub use schema::{validate_json_input, ToolInputValidationError};
 pub use search::SearchTool;
 pub use task_management::TaskManagementTool;
@@ -64,6 +73,15 @@ pub trait Tool: Send + Sync {
 
     /// Execute the tool
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError>;
+
+    /// Execute with provider-independent workspace, cancellation, progress, and artifact context.
+    async fn execute_with_context(
+        &self,
+        input: serde_json::Value,
+        _context: &ToolExecutionContext,
+    ) -> Result<ToolOutput, ToolError> {
+        self.execute(input).await
+    }
 
     /// Tool access class used by safety policies such as Plan Mode.
     fn access(&self) -> ToolAccess {
