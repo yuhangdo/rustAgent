@@ -1,5 +1,6 @@
 //! Tools Module - File operations, commands, search, etc.
 
+pub mod contracts;
 pub mod execute_command;
 pub mod file_edit;
 pub mod file_read;
@@ -7,8 +8,15 @@ pub mod file_write;
 pub mod git_operations;
 pub mod list_files;
 pub mod note_edit;
+pub mod schema;
 pub mod search;
 pub mod task_management;
+pub mod workspace;
+
+pub use contracts::{
+    InterruptBehavior, ToolConcurrency, ToolPathAccess, ToolPathField, ToolRenderKind, ToolSource,
+    ToolSpec,
+};
 
 pub use execute_command::ExecuteCommandTool;
 pub use file_edit::FileEditTool;
@@ -17,8 +25,10 @@ pub use file_write::FileWriteTool;
 pub use git_operations::GitOperationsTool;
 pub use list_files::ListFilesTool;
 pub use note_edit::NoteEditTool;
+pub use schema::{validate_json_input, ToolInputValidationError};
 pub use search::SearchTool;
 pub use task_management::TaskManagementTool;
+pub use workspace::WorkspaceGrant;
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -29,6 +39,9 @@ use std::collections::HashMap;
 pub enum ToolAccess {
     ReadOnly,
     Write,
+    Destructive,
+    Network,
+    ExternalSideEffect,
     Internal,
 }
 
