@@ -15,6 +15,8 @@ import com.yuhangdo.rustagent.model.AgentRunStatus
 import com.yuhangdo.rustagent.model.ChatMessage
 import com.yuhangdo.rustagent.model.RunEvent
 import com.yuhangdo.rustagent.model.RunEventType
+import com.yuhangdo.rustagent.model.ToolApprovalDecision
+import com.yuhangdo.rustagent.model.ToolApprovalScope
 import com.yuhangdo.rustagent.model.suggestedSessionTitle
 import com.yuhangdo.rustagent.model.summarizeReasoning
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +66,7 @@ class ChatViewModel(
 
             is ChatContract.Intent.RetryRun -> retryRun(intent.runId)
             is ChatContract.Intent.CancelRun -> cancelRun(intent.runId)
+            is ChatContract.Intent.ResolveApproval -> resolveApproval(intent.decision, intent.scope)
         }
     }
 
@@ -97,7 +100,9 @@ class ChatViewModel(
                     sessionTitle = sessions.find { it.id == selectedId }?.title ?: "New Chat",
                     messages = buildPresentations(messageList, runList),
                     providerTypeLabel = settings.providerType.displayName,
-                    activeRunCount = runList.count { it.status == AgentRunStatus.RUNNING },
+                    activeRunCount = runList.count {
+                        it.status == AgentRunStatus.RUNNING || it.status == AgentRunStatus.AWAITING_APPROVAL
+                    },
                 )
             }.collect(::mutate)
         }
@@ -225,6 +230,41 @@ class ChatViewModel(
         }
     }
 
+    private fun resolveApproval(
+        decision: ToolApprovalDecision,
+        scope: ToolApprovalScope,
+    ) {
+        val approval = uiState.value.pendingApproval ?: return
+        viewModelScope.launch {
+            try {
+                val run = runRepository.getRun(approval.runId)
+                    ?: error("The approval's run could not be loaded.")
+                val currentSettings = settingsRepository.getSettings()
+                val runtime = runtimeResolver.resolve(
+                    currentSettings.copy(
+                        providerType = run.providerType,
+                        baseUrl = run.baseUrlSnapshot,
+                        model = run.model,
+                    ),
+                )
+                runtime.resolveApproval(
+                    runId = approval.runId,
+                    approvalId = approval.approvalId,
+                    decision = decision,
+                    scope = scope,
+                )
+                runRepository.markRunning(approval.runId)
+                mutate(ChatContract.Mutation.PendingApprovalChanged(null))
+            } catch (throwable: Throwable) {
+                mutate(
+                    ChatContract.Mutation.ErrorChanged(
+                        throwable.message ?: "Unable to resolve tool approval.",
+                    ),
+                )
+            }
+        }
+    }
+
     private suspend fun executeRun(
         sessionId: String,
         userMessage: ChatMessage,
@@ -256,6 +296,11 @@ class ChatViewModel(
                 ),
             ).collect { event ->
                 when (event) {
+                    is AgentRuntimeEvent.ApprovalRequested -> {
+                        runRepository.markAwaitingApproval(run.id)
+                        mutate(ChatContract.Mutation.PendingApprovalChanged(event.approval))
+                    }
+
                     is AgentRuntimeEvent.OutputUpdate -> {
                         accumulatedReasoning = event.reasoningContent
                         accumulatedAnswer = event.answerContent
@@ -270,6 +315,7 @@ class ChatViewModel(
                         when (event.type) {
                             RunEventType.COMPLETED -> {
                                 terminalEventSeen = true
+                                mutate(ChatContract.Mutation.PendingApprovalChanged(null))
                                 val completedRun = runRepository.markCompleted(run.id)
                                 runRepository.appendEvent(
                                     runId = run.id,
@@ -283,6 +329,7 @@ class ChatViewModel(
 
                             RunEventType.FAILED -> {
                                 terminalEventSeen = true
+                                mutate(ChatContract.Mutation.PendingApprovalChanged(null))
                                 mutate(ChatContract.Mutation.ErrorChanged(event.details))
                                 if (accumulatedAnswer.isBlank()) {
                                     accumulatedAnswer = "Agent run failed: ${event.details}"
@@ -303,6 +350,7 @@ class ChatViewModel(
 
                             RunEventType.CANCELLED -> {
                                 terminalEventSeen = true
+                                mutate(ChatContract.Mutation.PendingApprovalChanged(null))
                                 if (accumulatedAnswer.isBlank()) {
                                     accumulatedAnswer = "Agent run cancelled."
                                 }
@@ -387,7 +435,8 @@ class ChatViewModel(
                 runStatus = linkedRun?.status,
                 durationMs = linkedRun?.durationMs,
                 errorSummary = linkedRun?.errorSummary,
-                isStreaming = linkedRun?.status == AgentRunStatus.RUNNING,
+                isStreaming = linkedRun?.status == AgentRunStatus.RUNNING ||
+                    linkedRun?.status == AgentRunStatus.AWAITING_APPROVAL,
             )
         }
     }

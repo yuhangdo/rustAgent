@@ -5,6 +5,31 @@ import com.yuhangdo.rustagent.model.MessageRole
 import org.junit.Test
 
 class ChatReducerTest {
+    @Test
+    fun approvalMutationShowsAndClearsApprovalSheet() {
+        val reducer = ChatReducer()
+        val approval = com.yuhangdo.rustagent.model.ToolApproval(
+            approvalId = "approval-1",
+            runId = "run-1",
+            toolCallId = "call-1",
+            toolName = "file_write",
+            access = "write",
+            paths = listOf("/workspace/file.txt"),
+            command = null,
+            destination = null,
+            inputPreview = "file.txt",
+        )
+        val shown = reducer.reduce(
+            ChatContract.State(),
+            ChatContract.Mutation.PendingApprovalChanged(approval),
+        )
+        assertThat(shown.pendingApproval).isEqualTo(approval)
+        val cleared = reducer.reduce(
+            shown,
+            ChatContract.Mutation.PendingApprovalChanged(null),
+        )
+        assertThat(cleared.pendingApproval).isNull()
+    }
     private val reducer = ChatReducer()
 
     @Test

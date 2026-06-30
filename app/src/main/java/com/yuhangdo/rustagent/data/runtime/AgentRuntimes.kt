@@ -7,6 +7,9 @@ import com.yuhangdo.rustagent.model.MessageRole
 import com.yuhangdo.rustagent.model.ProviderSettings
 import com.yuhangdo.rustagent.model.ProviderType
 import com.yuhangdo.rustagent.model.RunEventType
+import com.yuhangdo.rustagent.model.ToolApproval
+import com.yuhangdo.rustagent.model.ToolApprovalDecision
+import com.yuhangdo.rustagent.model.ToolApprovalScope
 import com.yuhangdo.rustagent.model.summarizeReasoning
 import com.yuhangdo.rustagent.runtime.NativeRustRuntimeBridge
 import com.yuhangdo.rustagent.runtime.RustEmbeddedRuntimeBridge
@@ -29,18 +32,23 @@ class AgentRuntimeFactory(
     private val nativeRustRuntimeBridge: NativeRustRuntimeBridge = RustEmbeddedRuntimeBridge,
 ) : AgentRuntimeResolver {
     private val fakeRuntime = FakeAgentRuntime()
-    private val openAiCompatibleRuntime = OpenAiCompatibleAgentRuntime(okHttpClient)
     private val embeddedRustAgentRuntime = EmbeddedRustAgentRuntime(
         okHttpClient = okHttpClient,
         nativeRustRuntimeBridge = nativeRustRuntimeBridge,
         appStorageDir = application.applicationContext.filesDir.absolutePath,
     )
 
-    override fun resolve(settings: ProviderSettings): AgentRuntime = when (settings.providerType) {
-        ProviderType.FAKE -> fakeRuntime
-        ProviderType.OPENAI_COMPATIBLE -> openAiCompatibleRuntime
-        ProviderType.EMBEDDED_RUST_AGENT -> embeddedRustAgentRuntime
+    override fun resolve(settings: ProviderSettings): AgentRuntime = when (runtimeRouteFor(settings.providerType)) {
+        RuntimeRoute.FAKE -> fakeRuntime
+        RuntimeRoute.EMBEDDED_RUST -> embeddedRustAgentRuntime
     }
+}
+
+internal enum class RuntimeRoute { FAKE, EMBEDDED_RUST }
+
+internal fun runtimeRouteFor(providerType: ProviderType): RuntimeRoute = when (providerType) {
+    ProviderType.FAKE -> RuntimeRoute.FAKE
+    else -> RuntimeRoute.EMBEDDED_RUST
 }
 
 class FakeAgentRuntime : AgentRuntime {
@@ -127,94 +135,6 @@ class FakeAgentRuntime : AgentRuntime {
     }
 }
 
-class OpenAiCompatibleAgentRuntime(
-    private val okHttpClient: OkHttpClient,
-) : AgentRuntime {
-    override fun execute(request: AgentRuntimeRequest): Flow<AgentRuntimeEvent> = flow {
-        emit(AgentRuntimeEvent.RunUpdate(RunEventType.STARTED, request.triggerLabel))
-        emit(
-            AgentRuntimeEvent.RunUpdate(
-                RunEventType.REQUEST_BUILT,
-                "Built prompt context from ${request.history.size} transcript messages.",
-            ),
-        )
-        emit(
-            AgentRuntimeEvent.RunUpdate(
-                RunEventType.PROVIDER_SELECTED,
-                "${request.settings.providerType.displayName} | ${request.settings.model}",
-            ),
-        )
-
-        val settings = request.settings
-        if (settings.baseUrl.isBlank() || settings.apiKey.isBlank()) {
-            emit(AgentRuntimeEvent.RunUpdate(RunEventType.FAILED, "OpenAI-compatible runtime needs both base URL and API key."))
-            return@flow
-        }
-
-        try {
-            val payload = JSONObject().apply {
-                put("model", settings.model.ifBlank { "gpt-4o-mini" })
-                put("stream", false)
-                put("messages", JSONArray().apply {
-                    put(
-                        JSONObject().apply {
-                            put("role", MessageRole.SYSTEM.apiValue)
-                            put("content", settings.systemPrompt)
-                        },
-                    )
-                    request.history.forEach { message ->
-                        put(
-                            JSONObject().apply {
-                                put("role", message.role.apiValue)
-                                put("content", message.asProviderContent())
-                            },
-                        )
-                    }
-                })
-            }
-
-            val requestUrl = buildChatCompletionsUrl(settings.baseUrl)
-            val httpRequest = Request.Builder()
-                .url(requestUrl)
-                .header("Authorization", "Bearer ${settings.apiKey}")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-
-            okHttpClient.newCall(httpRequest).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    emit(AgentRuntimeEvent.RunUpdate(RunEventType.FAILED, "HTTP ${response.code}: ${body.take(300)}"))
-                    return@use
-                }
-
-                val message = JSONObject(body)
-                    .optJSONArray("choices")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("message")
-                    ?: throw IOException("Response missing choices[0].message")
-
-                val reasoning = message.firstNonBlank("reasoning_content", "reasoningContent", "reasoning")
-                var answer = message.extractAnswer()
-                if (answer.isBlank()) {
-                    answer = "Provider returned an empty answer body."
-                }
-
-                if (reasoning.isNotBlank()) {
-                    emit(AgentRuntimeEvent.OutputUpdate(reasoningContent = reasoning, answerContent = ""))
-                    emit(AgentRuntimeEvent.RunUpdate(RunEventType.REASONING_SUMMARY, summarizeReasoning(reasoning, 400)))
-                }
-
-                emit(AgentRuntimeEvent.OutputUpdate(reasoningContent = reasoning, answerContent = answer))
-                emit(AgentRuntimeEvent.RunUpdate(RunEventType.ANSWER_RECEIVED, answer.take(400)))
-                emit(AgentRuntimeEvent.RunUpdate(RunEventType.COMPLETED, "Completed in the OpenAI-compatible runtime."))
-            }
-        } catch (throwable: Throwable) {
-            emit(AgentRuntimeEvent.RunUpdate(RunEventType.FAILED, throwable.message ?: "Unknown OpenAI-compatible runtime error."))
-        }
-    }.flowOn(Dispatchers.IO)
-}
-
 class EmbeddedRustAgentRuntime(
     private val okHttpClient: OkHttpClient,
     private val nativeRustRuntimeBridge: NativeRustRuntimeBridge,
@@ -250,6 +170,7 @@ class EmbeddedRustAgentRuntime(
             }
 
             var deliveredEventCount = 0
+            val deliveredApprovalIds = mutableSetOf<String>()
             var lastReasoning = ""
             var lastAnswer = ""
 
@@ -274,6 +195,12 @@ class EmbeddedRustAgentRuntime(
                     )
                 }
                 deliveredEventCount = snapshot.events.size
+
+                snapshot.pendingApprovals
+                    .filter { it.decision.isNullOrBlank() && deliveredApprovalIds.add(it.approvalId) }
+                    .forEach { approval ->
+                        emit(AgentRuntimeEvent.ApprovalRequested(approval.toDomain()))
+                    }
 
                 if (snapshot.reasoningContent != lastReasoning || snapshot.answerContent != lastAnswer) {
                     lastReasoning = snapshot.reasoningContent
@@ -316,6 +243,28 @@ class EmbeddedRustAgentRuntime(
         }
     }
 
+    override suspend fun resolveApproval(
+        runId: String,
+        approvalId: String,
+        decision: ToolApprovalDecision,
+        scope: ToolApprovalScope,
+    ) {
+        val port = nativeRustRuntimeBridge.ensureServerStarted(appStorageDir)
+        val baseUrl = "http://127.0.0.1:$port/api"
+        awaitBridgeReady(baseUrl)
+        postJson(
+            url = "$baseUrl/runs/$runId/approvals/$approvalId",
+            payload = JSONObject().apply {
+                put("decision", decision.apiValue)
+                put("scope", scope.apiValue)
+            },
+        ).use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Approval HTTP ${response.code}: ${response.body?.string().orEmpty().take(300)}")
+            }
+        }
+    }
+
     private fun AgentRuntimeRequest.toJson(): JSONObject = JSONObject().apply {
         put("runId", runId)
         put("sessionId", sessionId)
@@ -333,7 +282,7 @@ class EmbeddedRustAgentRuntime(
         put(
             "settings",
             JSONObject().apply {
-                put("baseUrl", settings.baseUrl)
+                put("baseUrl", settings.effectiveBaseUrl())
                 put("apiKey", settings.apiKey)
                 put("model", settings.model)
                 put("systemPrompt", settings.systemPrompt)
@@ -397,6 +346,7 @@ private data class RuntimeRunSnapshot(
     val budgetState: RuntimeBudgetState,
     val modelUsage: RuntimeSessionUsageTotals,
     val events: List<RuntimeRunEvent>,
+    val pendingApprovals: List<RuntimeToolApproval>,
 ) {
     companion object {
         fun fromJson(raw: String): RuntimeRunSnapshot {
@@ -415,6 +365,13 @@ private data class RuntimeRunSnapshot(
                     )
                 }
             }
+            val approvalsArray = json.optJSONArray("pendingApprovals") ?: JSONArray()
+            val pendingApprovals = buildList {
+                for (index in 0 until approvalsArray.length()) {
+                    val approval = approvalsArray.optJSONObject(index) ?: continue
+                    add(RuntimeToolApproval.fromJson(approval))
+                }
+            }
             return RuntimeRunSnapshot(
                 runId = json.optString("runId"),
                 sessionId = json.optString("sessionId"),
@@ -427,6 +384,53 @@ private data class RuntimeRunSnapshot(
                 budgetState = RuntimeBudgetState.fromJson(json.optJSONObject("budgetState")),
                 modelUsage = RuntimeSessionUsageTotals.fromJson(json.optJSONObject("modelUsage")),
                 events = events,
+                pendingApprovals = pendingApprovals,
+            )
+        }
+    }
+}
+
+private data class RuntimeToolApproval(
+    val approvalId: String,
+    val runId: String,
+    val toolCallId: String,
+    val toolName: String,
+    val access: String,
+    val paths: List<String>,
+    val command: String?,
+    val destination: String?,
+    val inputPreview: String,
+    val decision: String?,
+) {
+    fun toDomain(): ToolApproval = ToolApproval(
+        approvalId = approvalId,
+        runId = runId,
+        toolCallId = toolCallId,
+        toolName = toolName,
+        access = access,
+        paths = paths,
+        command = command,
+        destination = destination,
+        inputPreview = inputPreview,
+    )
+
+    companion object {
+        fun fromJson(json: JSONObject): RuntimeToolApproval {
+            val pathsJson = json.optJSONArray("paths") ?: JSONArray()
+            val paths = buildList {
+                for (index in 0 until pathsJson.length()) add(pathsJson.optString(index))
+            }
+            return RuntimeToolApproval(
+                approvalId = json.optString("approvalId"),
+                runId = json.optString("runId"),
+                toolCallId = json.optString("toolCallId"),
+                toolName = json.optString("toolName"),
+                access = json.optString("access"),
+                paths = paths,
+                command = json.optionalString("command"),
+                destination = json.optionalString("destination"),
+                inputPreview = json.opt("input")?.toString().orEmpty(),
+                decision = json.optionalString("decision"),
             )
         }
     }
@@ -511,8 +515,11 @@ private fun Throwable.readableSummary(fallback: String): String {
     }
 }
 
-private fun String.toRunEventType(): RunEventType = RunEventType.entries.firstOrNull { it.name == this }
-    ?: RunEventType.FAILED
+private fun String.toRunEventType(): RunEventType = when (this) {
+    "TOOL_APPROVAL_REQUESTED" -> RunEventType.APPROVAL_REQUIRED
+    "TOOL_APPROVAL_RESOLVED" -> RunEventType.APPROVAL_RESOLVED
+    else -> RunEventType.entries.firstOrNull { it.name == this } ?: RunEventType.FAILED
+}
 
 private val MessageRole.apiValue: String
     get() = when (this) {
@@ -523,31 +530,6 @@ private val MessageRole.apiValue: String
 
 private fun ChatMessage.asProviderContent(): String = answerContent.trim()
 
-private fun JSONObject.firstNonBlank(vararg keys: String): String {
-    keys.forEach { key ->
-        val value = optString(key)
-        if (value.isNotBlank()) {
-            return value
-        }
-    }
-    return ""
-}
-
-private fun JSONObject.extractAnswer(): String {
-    val directContent = optString("content")
-    if (directContent.isNotBlank()) {
-        return directContent
-    }
-
-    val contentArray = optJSONArray("content") ?: return ""
-    return buildString {
-        for (index in 0 until contentArray.length()) {
-            val part = contentArray.optJSONObject(index) ?: continue
-            append(part.optString("text"))
-        }
-        }.trim()
-}
-
 private fun JSONObject?.optionalDouble(key: String): Double? {
     if (this == null || isNull(key)) {
         return null
@@ -555,11 +537,16 @@ private fun JSONObject?.optionalDouble(key: String): Double? {
     return optDouble(key)
 }
 
-private fun buildChatCompletionsUrl(baseUrl: String): String {
-    val trimmed = baseUrl.trimEnd('/')
-    return when {
-        trimmed.endsWith("/chat/completions") -> trimmed
-        trimmed.endsWith("/v1") -> "$trimmed/chat/completions"
-        else -> "$trimmed/v1/chat/completions"
+private fun JSONObject.optionalString(key: String): String? {
+    if (isNull(key)) return null
+    return optString(key).takeIf { it.isNotBlank() }
+}
+
+private fun ProviderSettings.effectiveBaseUrl(): String = baseUrl.ifBlank {
+    when (providerType) {
+        ProviderType.OPENROUTER -> "https://openrouter.ai/api/v1"
+        ProviderType.GEMINI_COMPATIBLE -> "https://generativelanguage.googleapis.com/v1beta/openai"
+        ProviderType.ANTHROPIC_NATIVE, ProviderType.EMBEDDED_RUST_AGENT -> "https://api.anthropic.com"
+        ProviderType.OPENAI_COMPATIBLE, ProviderType.FAKE -> baseUrl
     }
 }

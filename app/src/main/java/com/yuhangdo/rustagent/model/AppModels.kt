@@ -12,6 +12,9 @@ enum class MessageRole {
 enum class ProviderType(val displayName: String) {
     FAKE("Fake Provider"),
     OPENAI_COMPATIBLE("OpenAI-Compatible"),
+    OPENROUTER("OpenRouter"),
+    GEMINI_COMPATIBLE("Gemini-Compatible"),
+    ANTHROPIC_NATIVE("Anthropic Native"),
     EMBEDDED_RUST_AGENT("Embedded Rust Agent"),
 }
 
@@ -43,6 +46,7 @@ enum class FakeProviderScenario(
 
 enum class AgentRunStatus(val displayName: String) {
     RUNNING("Running"),
+    AWAITING_APPROVAL("Awaiting approval"),
     COMPLETED("Done"),
     FAILED("Failed"),
     CANCELLED("Cancelled"),
@@ -59,6 +63,8 @@ enum class RunEventType(val displayName: String) {
     TOOL_CALL_REQUESTED("Tool Requested"),
     TOOL_CALL_COMPLETED("Tool Completed"),
     TOOL_CALL_FAILED("Tool Failed"),
+    APPROVAL_REQUIRED("Approval Required"),
+    APPROVAL_RESOLVED("Approval Resolved"),
     ANSWER_RECEIVED("Answer Received"),
     COMPLETED("Completed"),
     FAILED("Failed"),
@@ -108,6 +114,29 @@ data class ProviderRequest(
 data class ProviderChunk(
     val reasoningDelta: String = "",
     val answerDelta: String = "",
+)
+
+enum class ToolApprovalDecision(val apiValue: String) {
+    ALLOW("allow"),
+    DENY("deny"),
+}
+
+enum class ToolApprovalScope(val apiValue: String) {
+    ONCE("once"),
+    SESSION("session"),
+    PERSISTED("persisted"),
+}
+
+data class ToolApproval(
+    val approvalId: String,
+    val runId: String,
+    val toolCallId: String,
+    val toolName: String,
+    val access: String,
+    val paths: List<String>,
+    val command: String?,
+    val destination: String?,
+    val inputPreview: String,
 )
 
 data class AgentRun(

@@ -147,7 +147,10 @@ fun DeepThinkingPanel(
                         Text("Close")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (panel.status == AgentRunStatus.RUNNING) {
+                        if (
+                            panel.status == AgentRunStatus.RUNNING ||
+                            panel.status == AgentRunStatus.AWAITING_APPROVAL
+                        ) {
                             TextButton(onClick = onCancel) {
                                 Text("Cancel Run")
                             }

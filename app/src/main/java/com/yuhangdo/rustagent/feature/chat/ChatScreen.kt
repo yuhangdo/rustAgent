@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.yuhangdo.rustagent.feature.chat.components.ChatComposerBar
 import com.yuhangdo.rustagent.feature.chat.components.ChatMessageCard
 import com.yuhangdo.rustagent.feature.chat.components.DeepThinkingPanel
+import com.yuhangdo.rustagent.feature.chat.components.ToolApprovalDialog
 
 @Composable
 fun ChatScreen(
@@ -185,6 +186,15 @@ fun ChatScreen(
             onDismiss = { onIntent(ChatContract.Intent.CloseDeepThinking) },
             onRetry = { onIntent(ChatContract.Intent.RetryRun(panel.runId)) },
             onCancel = { onIntent(ChatContract.Intent.CancelRun(panel.runId)) },
+        )
+    }
+
+    state.pendingApproval?.let { approval ->
+        ToolApprovalDialog(
+            approval = approval,
+            onResolve = { decision, scope ->
+                onIntent(ChatContract.Intent.ResolveApproval(decision, scope))
+            },
         )
     }
 }

@@ -21,6 +21,7 @@ use crate::api::ChatMessage;
 use crate::config::Settings;
 use crate::fast_path::ExecutionModeHint;
 use crate::query_engine::{BudgetState, QueryEngine, QuerySubmitRequest, SessionUsageTotals};
+use crate::tools::{PendingToolApproval, PermissionDecision, PermissionRuleScope, ToolAccess};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +62,7 @@ pub struct BridgeRequestSettings {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BridgeRunStatus {
     Running,
+    AwaitingApproval,
     Completed,
     Failed,
     Cancelled,
@@ -90,6 +92,8 @@ pub enum BridgeEventType {
     ToolCallRequested,
     ToolCallCompleted,
     ToolCallFailed,
+    ToolApprovalRequested,
+    ToolApprovalResolved,
     AnswerReceived,
     Completed,
     Failed,
@@ -121,6 +125,46 @@ pub struct BridgeRunSnapshot {
     pub model_usage: SessionUsageTotals,
     pub error_summary: Option<String>,
     pub events: Vec<BridgeRunEvent>,
+    pub pending_approvals: Vec<BridgeToolApproval>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeToolApproval {
+    pub approval_id: String,
+    pub run_id: String,
+    pub tool_call_id: String,
+    pub tool_name: String,
+    pub access: ToolAccess,
+    pub paths: Vec<String>,
+    pub command: Option<String>,
+    pub destination: Option<String>,
+    pub input: serde_json::Value,
+    pub decision: Option<PermissionDecision>,
+}
+
+impl From<&PendingToolApproval> for BridgeToolApproval {
+    fn from(pending: &PendingToolApproval) -> Self {
+        Self {
+            approval_id: pending.approval_id.clone(),
+            run_id: pending.run_id.clone(),
+            tool_call_id: pending.tool_call_id.clone(),
+            tool_name: pending.request.tool_name.clone(),
+            access: pending.request.access,
+            paths: pending.request.paths.clone(),
+            command: pending.request.command.clone(),
+            destination: pending.request.destination.clone(),
+            input: pending.input.clone(),
+            decision: pending.decision,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeApprovalDecisionRequest {
+    pub decision: PermissionDecision,
+    pub scope: PermissionRuleScope,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -141,6 +185,7 @@ pub struct MobileBridgeServer {
 struct BridgeRunHandle {
     state: Arc<RwLock<BridgeRunState>>,
     cancel_requested: Arc<AtomicBool>,
+    request: Arc<BridgeRunRequest>,
 }
 
 impl MobileBridgeServer {
@@ -179,6 +224,7 @@ impl MobileBridgeServer {
                 &session_id,
             ))),
             cancel_requested: Arc::new(AtomicBool::new(false)),
+            request: Arc::new(request.clone()),
         };
         self.runs.insert(request.run_id.clone(), handle);
 
@@ -206,6 +252,150 @@ impl MobileBridgeServer {
             .ok_or_else(|| anyhow!("Run not found: {}", run_id))?;
 
         handle.cancel_requested.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    pub async fn list_approvals(&self, run_id: &str) -> Result<Vec<BridgeToolApproval>> {
+        let handle = self
+            .runs
+            .get(run_id)
+            .map(|entry| entry.clone())
+            .ok_or_else(|| anyhow!("Run not found: {run_id}"))?;
+        let approvals = handle.state.read().await.pending_approvals.clone();
+        Ok(approvals)
+    }
+
+    pub async fn decide_approval(
+        &self,
+        run_id: &str,
+        approval_id: &str,
+        resolution: BridgeApprovalDecisionRequest,
+    ) -> Result<()> {
+        let handle = self
+            .runs
+            .get(run_id)
+            .map(|entry| entry.clone())
+            .ok_or_else(|| anyhow!("Run not found: {run_id}"))?;
+        {
+            let mut state = handle.state.write().await;
+            let pending = state
+                .pending_approvals
+                .iter()
+                .find(|pending| pending.approval_id == approval_id)
+                .ok_or_else(|| anyhow!("Approval not found: {approval_id}"))?;
+            if pending.decision.is_some() {
+                return Err(anyhow!("Approval already resolved: {approval_id}"));
+            }
+            state.status = BridgeRunStatus::Running;
+        }
+        self.append_event(
+            run_id,
+            BridgeEventType::ToolApprovalResolved,
+            "Tool Approval Resolved",
+            format!(
+                "{} {:?} with {:?} scope.",
+                approval_id, resolution.decision, resolution.scope
+            ),
+        )
+        .await;
+
+        let server = self.clone();
+        let run_id = run_id.to_string();
+        let approval_id = approval_id.to_string();
+        let request = handle.request.clone();
+        tokio::spawn(async move {
+            if let Err(error) = server
+                .process_approval(&run_id, &approval_id, resolution, &request)
+                .await
+            {
+                server.mark_failed(&run_id, &error.to_string()).await;
+            }
+        });
+        Ok(())
+    }
+
+    async fn process_approval(
+        &self,
+        run_id: &str,
+        approval_id: &str,
+        resolution: BridgeApprovalDecisionRequest,
+        request: &BridgeRunRequest,
+    ) -> Result<()> {
+        let workspace_root = self.resolve_workspace_root(request);
+        let settings = build_settings(&request.settings, workspace_root.clone());
+        let session_id = request
+            .session_id
+            .clone()
+            .unwrap_or_else(|| request.run_id.clone());
+        let resolved = self
+            .query_engine
+            .resolve_tool_approval(
+                &session_id,
+                approval_id,
+                resolution.decision,
+                resolution.scope,
+                settings.clone(),
+            )
+            .await?;
+        self.apply_session_snapshot(run_id, &resolved).await;
+
+        let event_sink = BridgeEventSink {
+            server: self.clone(),
+            run_id: run_id.to_string(),
+        };
+        let cancellation = BridgeCancellationToken {
+            cancel_requested: self
+                .runs
+                .get(run_id)
+                .map(|handle| handle.cancel_requested.clone())
+                .ok_or_else(|| anyhow!("Run not found: {run_id}"))?,
+        };
+        let continued = self
+            .query_engine
+            .submit_message(
+                QuerySubmitRequest {
+                    run_id: run_id.to_string(),
+                    session_id,
+                    system_prompt: request.settings.system_prompt.clone(),
+                    history: resolved.messages,
+                    settings,
+                    workspace_root,
+                    max_iterations: request.max_iterations.unwrap_or(0),
+                    execution_mode_hint: request.execution_mode_hint,
+                },
+                &event_sink,
+                &cancellation,
+            )
+            .await?;
+        self.apply_session_snapshot(run_id, &continued).await;
+        match continued.last_run_status {
+            crate::query_engine::QueryRunStatus::AwaitingApproval => {
+                self.mark_awaiting_approval(run_id).await;
+            }
+            crate::query_engine::QueryRunStatus::Cancelled => {
+                self.mark_cancelled(run_id, "Cancelled from the UI.").await;
+            }
+            crate::query_engine::QueryRunStatus::Failed => {
+                self.mark_failed(
+                    run_id,
+                    continued
+                        .last_error
+                        .as_deref()
+                        .unwrap_or("Query session failed."),
+                )
+                .await;
+            }
+            _ => {
+                self.mark_completed(
+                    run_id,
+                    &format!(
+                        "Completed in session {} using {}.",
+                        continued.session_id, continued.active_model
+                    ),
+                )
+                .await;
+            }
+        }
         Ok(())
     }
 
@@ -250,6 +440,9 @@ impl MobileBridgeServer {
                 self.apply_session_snapshot(&run_id, &session_snapshot)
                     .await;
                 match session_snapshot.last_run_status {
+                    crate::query_engine::QueryRunStatus::AwaitingApproval => {
+                        self.mark_awaiting_approval(&run_id).await;
+                    }
                     crate::query_engine::QueryRunStatus::Cancelled => {
                         self.mark_cancelled(&run_id, "Cancelled from the UI.").await;
                     }
@@ -424,6 +617,11 @@ impl MobileBridgeServer {
                 guard.total_cost_usd = session_snapshot.total_cost_usd;
                 guard.budget_state = session_snapshot.budget_state.clone();
                 guard.model_usage = session_snapshot.model_usage.clone();
+                guard.pending_approvals = session_snapshot
+                    .pending_approvals
+                    .iter()
+                    .map(BridgeToolApproval::from)
+                    .collect();
             }
 
             if let Some(details) = model_switch_details {
@@ -468,6 +666,12 @@ impl MobileBridgeServer {
                 details.to_string(),
             )
             .await;
+        }
+    }
+
+    async fn mark_awaiting_approval(&self, run_id: &str) {
+        if let Some(handle) = self.runs.get(run_id).map(|entry| entry.clone()) {
+            handle.state.write().await.status = BridgeRunStatus::AwaitingApproval;
         }
     }
 
@@ -517,6 +721,11 @@ impl MobileBridgeServer {
             .route("/api/runs", post(start_run_handler))
             .route("/api/runs/:run_id", get(snapshot_handler))
             .route("/api/runs/:run_id/cancel", post(cancel_run_handler))
+            .route("/api/runs/:run_id/approvals", get(approvals_handler))
+            .route(
+                "/api/runs/:run_id/approvals/:approval_id",
+                post(decide_approval_handler),
+            )
             .with_state(self)
     }
 }
@@ -540,6 +749,7 @@ struct BridgeRunState {
     model_usage: SessionUsageTotals,
     error_summary: Option<String>,
     events: Vec<BridgeRunEvent>,
+    pending_approvals: Vec<BridgeToolApproval>,
 }
 
 impl BridgeRunState {
@@ -557,6 +767,7 @@ impl BridgeRunState {
             model_usage: SessionUsageTotals::default(),
             error_summary: None,
             events: Vec::new(),
+            pending_approvals: Vec::new(),
         }
     }
 
@@ -574,6 +785,7 @@ impl BridgeRunState {
             model_usage: self.model_usage.clone(),
             error_summary: self.error_summary.clone(),
             events: self.events.clone(),
+            pending_approvals: self.pending_approvals.clone(),
         }
     }
 }
@@ -640,6 +852,29 @@ impl AgentEventHandler for BridgeEventSink {
                         BridgeEventType::ToolCallFailed,
                         format!("Tool Failed: {}", tool_name),
                         error_summary,
+                    )
+                    .await;
+            }
+            AgentEvent::ToolApprovalRequested { pending } => {
+                if let Some(handle) = self
+                    .server
+                    .runs
+                    .get(&self.run_id)
+                    .map(|entry| entry.clone())
+                {
+                    let mut state = handle.state.write().await;
+                    state.status = BridgeRunStatus::AwaitingApproval;
+                    state
+                        .pending_approvals
+                        .retain(|existing| existing.approval_id != pending.approval_id);
+                    state.pending_approvals.push((&pending).into());
+                }
+                self.server
+                    .append_event(
+                        &self.run_id,
+                        BridgeEventType::ToolApprovalRequested,
+                        format!("Approval Required: {}", pending.request.tool_name),
+                        approval_summary(&pending),
                     )
                     .await;
             }
@@ -898,6 +1133,14 @@ struct CancelRunResponse {
     run_id: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApprovalDecisionResponse {
+    accepted: bool,
+    run_id: String,
+    approval_id: String,
+}
+
 async fn health_handler(State(server): State<MobileBridgeServer>) -> Json<HealthResponse> {
     Json(HealthResponse {
         ok: true,
@@ -943,6 +1186,33 @@ async fn cancel_run_handler(
     }))
 }
 
+async fn approvals_handler(
+    Path(run_id): Path<String>,
+    State(server): State<MobileBridgeServer>,
+) -> std::result::Result<Json<Vec<BridgeToolApproval>>, (StatusCode, String)> {
+    server
+        .list_approvals(&run_id)
+        .await
+        .map(Json)
+        .map_err(internal_error)
+}
+
+async fn decide_approval_handler(
+    Path((run_id, approval_id)): Path<(String, String)>,
+    State(server): State<MobileBridgeServer>,
+    Json(request): Json<BridgeApprovalDecisionRequest>,
+) -> std::result::Result<Json<ApprovalDecisionResponse>, (StatusCode, String)> {
+    server
+        .decide_approval(&run_id, &approval_id, request)
+        .await
+        .map_err(internal_error)?;
+    Ok(Json(ApprovalDecisionResponse {
+        accepted: true,
+        run_id,
+        approval_id,
+    }))
+}
+
 fn internal_error(error: anyhow::Error) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
 }
@@ -964,6 +1234,22 @@ fn trim_for_event(value: &str, max_chars: usize) -> String {
     } else {
         trimmed.chars().take(max_chars).collect()
     }
+}
+
+fn approval_summary(pending: &PendingToolApproval) -> String {
+    let target = pending
+        .request
+        .command
+        .as_deref()
+        .or(pending.request.destination.as_deref())
+        .map(str::to_owned)
+        .or_else(|| pending.request.paths.first().cloned())
+        .unwrap_or_else(|| "No target details".to_string());
+    format!(
+        "{:?} access; {}",
+        pending.request.access,
+        trim_for_event(&target, 320)
+    )
 }
 
 fn format_budget_details(label: &str, total_cost_usd: f64, threshold_usd: Option<f64>) -> String {

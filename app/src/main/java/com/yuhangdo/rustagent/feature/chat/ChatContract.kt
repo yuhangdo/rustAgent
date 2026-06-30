@@ -1,5 +1,8 @@
 package com.yuhangdo.rustagent.feature.chat
 
+import com.yuhangdo.rustagent.model.ToolApproval
+import com.yuhangdo.rustagent.model.ToolApprovalDecision
+import com.yuhangdo.rustagent.model.ToolApprovalScope
 import com.yuhangdo.rustagent.core.ui.mvi.UiEffect
 import com.yuhangdo.rustagent.core.ui.mvi.UiIntent
 import com.yuhangdo.rustagent.core.ui.mvi.UiState
@@ -15,6 +18,7 @@ object ChatContract {
         val errorMessage: String? = null,
         val activeRunCount: Int = 0,
         val deepThinkingPanel: DeepThinkingPanelState? = null,
+        val pendingApproval: ToolApproval? = null,
     ) : UiState
 
     sealed interface Intent : UiIntent {
@@ -25,6 +29,10 @@ object ChatContract {
         data object CloseDeepThinking : Intent
         data class RetryRun(val runId: String) : Intent
         data class CancelRun(val runId: String) : Intent
+        data class ResolveApproval(
+            val decision: ToolApprovalDecision,
+            val scope: ToolApprovalScope,
+        ) : Intent
     }
 
     sealed interface Effect : UiEffect {
@@ -44,5 +52,6 @@ object ChatContract {
         data class SendingChanged(val value: Boolean) : Mutation
         data class ErrorChanged(val value: String?) : Mutation
         data class DeepThinkingChanged(val panel: DeepThinkingPanelState?) : Mutation
+        data class PendingApprovalChanged(val approval: ToolApproval?) : Mutation
     }
 }

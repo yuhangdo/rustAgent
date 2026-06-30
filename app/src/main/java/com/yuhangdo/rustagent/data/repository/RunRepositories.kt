@@ -94,6 +94,28 @@ class RunRepository(
         return updated
     }
 
+    suspend fun markAwaitingApproval(runId: String): AgentRun? = updateActiveStatus(
+        runId,
+        AgentRunStatus.AWAITING_APPROVAL,
+    )
+
+    suspend fun markRunning(runId: String): AgentRun? = updateActiveStatus(
+        runId,
+        AgentRunStatus.RUNNING,
+    )
+
+    private suspend fun updateActiveStatus(runId: String, status: AgentRunStatus): AgentRun? {
+        val current = agentRunDao.getById(runId)?.asDomain() ?: return null
+        val updated = current.copy(
+            status = status,
+            completedAt = null,
+            durationMs = null,
+            errorSummary = null,
+        )
+        agentRunDao.upsert(updated.asEntity())
+        return updated
+    }
+
     suspend fun markFailed(
         runId: String,
         errorSummary: String,

@@ -3,6 +3,9 @@ package com.yuhangdo.rustagent.data.runtime
 import com.yuhangdo.rustagent.model.ChatMessage
 import com.yuhangdo.rustagent.model.ProviderSettings
 import com.yuhangdo.rustagent.model.RunEventType
+import com.yuhangdo.rustagent.model.ToolApproval
+import com.yuhangdo.rustagent.model.ToolApprovalDecision
+import com.yuhangdo.rustagent.model.ToolApprovalScope
 import kotlinx.coroutines.flow.Flow
 
 data class AgentRuntimeRequest(
@@ -24,12 +27,21 @@ sealed interface AgentRuntimeEvent {
         val reasoningContent: String,
         val answerContent: String,
     ) : AgentRuntimeEvent
+
+    data class ApprovalRequested(val approval: ToolApproval) : AgentRuntimeEvent
 }
 
 interface AgentRuntime {
     fun execute(request: AgentRuntimeRequest): Flow<AgentRuntimeEvent>
 
     suspend fun cancel(runId: String) = Unit
+
+    suspend fun resolveApproval(
+        runId: String,
+        approvalId: String,
+        decision: ToolApprovalDecision,
+        scope: ToolApprovalScope,
+    ) = Unit
 }
 
 fun interface AgentRuntimeResolver {
