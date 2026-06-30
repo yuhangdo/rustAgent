@@ -157,19 +157,29 @@ impl QueryEngine {
             None
         };
         let permission_policy = self.load_permission_policy(&request.session_id).await?;
-        let runtime = if coordinator_mode {
-            let mut registry = crate::tools::ToolRegistry::empty();
+        let mut registry = if coordinator_mode {
+            let mut registry = ToolRegistry::empty();
             for tool in crate::orchestration::coordinator_tools(request.settings.clone()) {
                 registry.register(tool);
             }
-            AgentRuntime::new_with_tool_registry_and_permission_policy(
-                request.settings.clone(),
-                registry,
-                permission_policy,
-            )
+            registry
         } else {
-            AgentRuntime::new_with_permission_policy(request.settings.clone(), permission_policy)
+            ToolRegistry::new()
         };
+        if !coordinator_mode {
+            for tool in crate::mcp::client::discover_mcp_tools(&request.settings.mcp_servers).await
+            {
+                if let Err(error) = registry.try_register(tool) {
+                    tracing::warn!("MCP tool registration skipped: {}", error.message);
+                }
+            }
+            registry.register_tool_search();
+        }
+        let runtime = AgentRuntime::new_with_tool_registry_and_permission_policy(
+            request.settings.clone(),
+            registry,
+            permission_policy,
+        );
         let transcript_store = self.transcript_store(&request.session_id);
         let already_surfaced_memory_paths = transcript_store.surfaced_memory_paths().await?;
         let transcript_replay = transcript_store.replay().await?;
@@ -389,6 +399,12 @@ impl QueryEngine {
         registry.register_plan_mode_tools(crate::plan_mode::PlanModeSession::new(
             workspace_root.clone(),
         ));
+        for tool in crate::mcp::client::discover_mcp_tools(&settings.mcp_servers).await {
+            if let Err(error) = registry.try_register(tool) {
+                tracing::warn!("MCP tool registration skipped: {}", error.message);
+            }
+        }
+        registry.register_tool_search();
         registry.register_sub_agent_tools(settings);
         let mut policy = self.load_permission_policy(session_id).await?;
         policy.record_once(

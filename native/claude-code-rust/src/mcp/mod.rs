@@ -6,6 +6,7 @@
 //! - Prompt system
 //! - Sampling support
 
+pub mod client;
 pub mod prompts;
 pub mod resources;
 pub mod sampling;

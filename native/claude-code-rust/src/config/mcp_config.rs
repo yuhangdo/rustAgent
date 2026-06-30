@@ -22,6 +22,23 @@ pub struct McpConfig {
     pub capabilities: Vec<String>,
     /// Auto start on launch
     pub auto_start: bool,
+    /// Client transport. Existing configurations default to stdio.
+    #[serde(default)]
+    pub transport: McpClientTransportKind,
+    /// Streamable HTTP endpoint when `transport` is `streamable_http`.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// HTTP headers such as authorization. These never enter prompts/transcripts.
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum McpClientTransportKind {
+    #[default]
+    Stdio,
+    StreamableHttp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -56,6 +73,9 @@ impl Default for McpConfig {
             status: McpServerStatus::Unknown,
             capabilities: Vec::new(),
             auto_start: true,
+            transport: McpClientTransportKind::Stdio,
+            url: None,
+            headers: std::collections::HashMap::new(),
         }
     }
 }
@@ -72,6 +92,18 @@ impl McpConfig {
             status: McpServerStatus::Unknown,
             capabilities: Vec::new(),
             auto_start: true,
+            transport: McpClientTransportKind::Stdio,
+            url: None,
+            headers: std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn streamable_http(name: &str, url: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            transport: McpClientTransportKind::StreamableHttp,
+            url: Some(url.to_string()),
+            ..Self::default()
         }
     }
 

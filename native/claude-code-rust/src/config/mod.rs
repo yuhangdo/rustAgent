@@ -9,7 +9,7 @@ pub use api_config::{
     OPENROUTER_API_KEY_ENV, OPENROUTER_DEFAULT_TITLE, OPENROUTER_HTTP_REFERER_ENV,
     OPENROUTER_X_TITLE_ENV,
 };
-pub use mcp_config::{McpConfig, McpServerStatus};
+pub use mcp_config::{McpClientTransportKind, McpConfig, McpServerStatus};
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

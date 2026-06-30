@@ -392,6 +392,7 @@ impl AgentRuntime {
         }
         let mut latest_reasoning = String::new();
         let mut usage_records = Vec::new();
+        let mut loaded_deferred_tools = HashSet::new();
         let max_iterations = if requested_max_iterations == 0 {
             DEFAULT_MAX_ITERATIONS
         } else {
@@ -536,8 +537,11 @@ impl AgentRuntime {
             }
 
             let plan_mode_status = self.plan_mode_session.status().await;
-            let tool_definitions =
-                self.tool_definitions(allowed_tool_names.as_ref(), &plan_mode_status);
+            let tool_definitions = self.tool_definitions(
+                allowed_tool_names.as_ref(),
+                &plan_mode_status,
+                &loaded_deferred_tools,
+            );
             let auto_system_prompt = self
                 .auto_mode_session
                 .decorated_system_prompt(&system_prompt)
@@ -781,6 +785,17 @@ impl AgentRuntime {
                             if result.status == ToolResultStatus::Success =>
                         {
                             let output = compatibility_output(&result);
+                            if tool_name == crate::tools::TOOL_SEARCH_NAME {
+                                if let Some(names) = output
+                                    .metadata
+                                    .get("loaded_tools")
+                                    .and_then(Value::as_array)
+                                {
+                                    loaded_deferred_tools.extend(
+                                        names.iter().filter_map(Value::as_str).map(str::to_owned),
+                                    );
+                                }
+                            }
                             let tool_content = tool_output_message(&output);
                             let stop_for_plan_approval =
                                 should_stop_for_plan_approval(&tool_name, &output);
@@ -885,12 +900,17 @@ impl AgentRuntime {
         &self,
         allowed_tool_names: Option<&HashSet<String>>,
         plan_mode_status: &PlanModeStatus,
+        loaded_deferred_tools: &HashSet<String>,
     ) -> Vec<ToolDefinition> {
         self.tool_registry
             .list()
             .into_iter()
             .filter(|tool| tool_is_allowed(tool.name(), allowed_tool_names))
             .filter(|tool| is_tool_visible_for_mode(tool.name(), tool.access(), plan_mode_status))
+            .filter(|tool| {
+                let spec = tool.spec();
+                !spec.deferred || spec.always_load || loaded_deferred_tools.contains(tool.name())
+            })
             .map(|tool| ToolDefinition::new(tool.name(), tool.description(), tool.input_schema()))
             .collect()
     }

@@ -15,6 +15,7 @@ pub mod result;
 pub mod schema;
 pub mod search;
 pub mod task_management;
+pub mod tool_search;
 pub mod workspace;
 
 pub use artifact::ArtifactStore;
@@ -42,6 +43,7 @@ pub use result::{ArtifactRef, ToolContentBlock, ToolResult, ToolResultStatus};
 pub use schema::{validate_json_input, ToolInputValidationError};
 pub use search::SearchTool;
 pub use task_management::TaskManagementTool;
+pub use tool_search::{ToolSearchTool, TOOL_SEARCH_NAME};
 pub use workspace::WorkspaceGrant;
 
 use async_trait::async_trait;
@@ -170,6 +172,20 @@ impl ToolRegistry {
     pub fn register(&mut self, tool: Box<dyn Tool>) {
         self.try_register(tool)
             .expect("built-in tool names and aliases must be unique");
+    }
+
+    /// Register the internal deferred-tool discovery tool from the current snapshot.
+    pub fn register_tool_search(&mut self) {
+        if self.get(TOOL_SEARCH_NAME).is_some() {
+            return;
+        }
+        let candidates = self
+            .tools
+            .values()
+            .map(|tool| tool.spec())
+            .filter(|spec| spec.deferred)
+            .collect();
+        self.register(Box::new(ToolSearchTool::new(candidates)));
     }
 
     /// Register a tool while rejecting canonical-name and alias collisions.
