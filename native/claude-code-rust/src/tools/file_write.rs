@@ -21,6 +21,10 @@ impl FileWriteTool {
 
 #[async_trait]
 impl Tool for FileWriteTool {
+    fn access(&self) -> super::ToolAccess {
+        super::ToolAccess::Write
+    }
+
     fn name(&self) -> &str {
         "file_write"
     }

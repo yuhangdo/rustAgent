@@ -21,6 +21,10 @@ impl FileEditTool {
 
 #[async_trait]
 impl Tool for FileEditTool {
+    fn access(&self) -> super::ToolAccess {
+        super::ToolAccess::Write
+    }
+
     fn name(&self) -> &str {
         "file_edit"
     }
