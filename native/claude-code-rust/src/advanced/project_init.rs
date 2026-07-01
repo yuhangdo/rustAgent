@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectConfig {
@@ -185,7 +185,7 @@ if __name__ == "__main__":
 
     pub async fn init(
         &self,
-        path: &PathBuf,
+        path: &Path,
         name: &str,
         template_name: Option<&str>,
     ) -> anyhow::Result<()> {
@@ -251,7 +251,7 @@ if __name__ == "__main__":
         result
     }
 
-    async fn init_git(&self, path: &PathBuf) -> anyhow::Result<()> {
+    async fn init_git(&self, path: &Path) -> anyhow::Result<()> {
         let gitignore_path = path.join(".gitignore");
         if !gitignore_path.exists() {
             tokio::fs::write(&gitignore_path, "").await?;
@@ -270,7 +270,7 @@ if __name__ == "__main__":
         Ok(())
     }
 
-    async fn init_vscode(&self, path: &PathBuf, template: &ProjectTemplate) -> anyhow::Result<()> {
+    async fn init_vscode(&self, path: &Path, template: &ProjectTemplate) -> anyhow::Result<()> {
         let vscode_path = path.join(".vscode");
         tokio::fs::create_dir_all(&vscode_path).await?;
 

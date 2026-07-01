@@ -121,10 +121,9 @@ pub fn print_claude_message(content: &str) {
 
     // Format the content with proper wrapping and styling
     for line in content.lines() {
-        if line.starts_with("```") {
+        if let Some(lang) = line.strip_prefix("```") {
             // Code block delimiter
             if line.len() > 3 {
-                let lang = &line[3..];
                 println!(
                     "  {}",
                     format!("───── {} ─────", lang).truecolor(80, 80, 80)
@@ -145,12 +144,12 @@ pub fn print_claude_message(content: &str) {
         } else if line.starts_with("-") || line.starts_with("*") {
             // List items
             println!("  {} {}", "•".truecolor(147, 112, 219), &line[1..].trim());
-        } else if line.starts_with(">") {
+        } else if let Some(quote) = line.strip_prefix('>') {
             // Blockquote
             println!(
                 "  {} {}",
                 "│".truecolor(100, 80, 120),
-                line[1..].trim().bright_black()
+                quote.trim().bright_black()
             );
         } else {
             // Regular text with inline formatting

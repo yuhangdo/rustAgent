@@ -357,7 +357,7 @@ fn resolve_project_memory_directory(request: &PromptBuildRequest) -> Option<Path
     candidates
         .into_iter()
         .flatten()
-        .find_map(|candidate| validate_project_memory_directory(candidate))
+        .find_map(validate_project_memory_directory)
 }
 
 fn validate_project_memory_directory(candidate: PathBuf) -> Option<PathBuf> {
@@ -368,9 +368,7 @@ fn validate_project_memory_directory(candidate: PathBuf) -> Option<PathBuf> {
     if !candidate.is_absolute() {
         return None;
     }
-    if candidate.parent().is_none() {
-        return None;
-    }
+    candidate.parent()?;
     Some(candidate)
 }
 
@@ -1565,39 +1563,36 @@ fn trim_history_to_budget(
         return result;
     }
 
-    for index in 0..units.len() {
+    for unit in &mut units {
         if total_tokens <= history_budget_tokens {
             break;
         }
 
-        if units[index].protected {
+        if unit.protected {
             continue;
         }
 
-        total_tokens = total_tokens.saturating_sub(units[index].token_estimate);
-        result.report.dropped_message_count += units[index].messages.len();
-        result
-            .dropped_messages
-            .extend(units[index].messages.drain(..));
-        units[index].token_estimate = 0;
+        total_tokens = total_tokens.saturating_sub(unit.token_estimate);
+        result.report.dropped_message_count += unit.messages.len();
+        result.dropped_messages.append(&mut unit.messages);
+        unit.token_estimate = 0;
     }
 
     if total_tokens > history_budget_tokens {
-        for index in 0..units.len().saturating_sub(1) {
+        let droppable_unit_count = units.len().saturating_sub(1);
+        for unit in units.iter_mut().take(droppable_unit_count) {
             if total_tokens <= history_budget_tokens {
                 break;
             }
 
-            if units[index].messages.is_empty() {
+            if unit.messages.is_empty() {
                 continue;
             }
 
-            total_tokens = total_tokens.saturating_sub(units[index].token_estimate);
-            result.report.dropped_message_count += units[index].messages.len();
-            result
-                .dropped_messages
-                .extend(units[index].messages.drain(..));
-            units[index].token_estimate = 0;
+            total_tokens = total_tokens.saturating_sub(unit.token_estimate);
+            result.report.dropped_message_count += unit.messages.len();
+            result.dropped_messages.append(&mut unit.messages);
+            unit.token_estimate = 0;
         }
     }
 

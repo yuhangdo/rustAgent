@@ -15,19 +15,9 @@ pub use project_init::{ProjectConfig, ProjectInitializer, ProjectTemplate};
 pub use remote::{RemoteConfig, RemoteExecutor, RemoteResult};
 pub use ssh::{SshClient, SshConfig, SshSession};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AdvancedConfig {
     pub ssh: SshConfig,
     pub remote: RemoteConfig,
     pub project: ProjectConfig,
-}
-
-impl Default for AdvancedConfig {
-    fn default() -> Self {
-        Self {
-            ssh: SshConfig::default(),
-            remote: RemoteConfig::default(),
-            project: ProjectConfig::default(),
-        }
-    }
 }

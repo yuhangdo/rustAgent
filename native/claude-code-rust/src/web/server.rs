@@ -4,7 +4,7 @@ use axum::serve;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
-use tracing::{error, info};
+use tracing::info;
 
 use super::{handlers::AppState, routes::create_router};
 

@@ -2,7 +2,7 @@
 //!
 //! Manages registration and lookup of skills.
 
-use super::{Skill, SkillCategory, SkillError};
+use super::{Skill, SkillCategory};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -29,7 +29,7 @@ impl SkillRegistry {
         for category in categories {
             self.categories
                 .entry(category)
-                .or_insert_with(Vec::new)
+                .or_default()
                 .push(name.clone());
         }
     }

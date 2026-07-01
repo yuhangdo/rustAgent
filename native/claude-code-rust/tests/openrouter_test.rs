@@ -125,12 +125,9 @@ fn openrouter_api_key_is_first_for_openrouter_base_urls() {
     };
 
     assert_eq!(config.api_key_env_candidates()[0], OPENROUTER_API_KEY_ENV);
-    assert!(
-        config
-            .api_key_env_candidates()
-            .contains(&OPENROUTER_HTTP_REFERER_ENV)
-            == false
-    );
+    assert!(!config
+        .api_key_env_candidates()
+        .contains(&OPENROUTER_HTTP_REFERER_ENV));
     assert_ne!(OPENROUTER_API_KEY_ENV, OPENROUTER_X_TITLE_ENV);
 }
 

@@ -50,7 +50,7 @@ impl Skill for CommitSkill {
     async fn execute(
         &self,
         params: SkillParams,
-        context: SkillContext,
+        _context: SkillContext,
     ) -> Result<SkillResult, SkillError> {
         // In a real implementation, this would:
         // 1. Get git status to see changes

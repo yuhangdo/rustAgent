@@ -152,10 +152,7 @@ impl SubAgentDefinition {
                 .unwrap_or("custom")
                 .to_string(),
             source: path.display().to_string(),
-            base_dir: path
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(PathBuf::new),
+            base_dir: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             system_prompt: body.trim().to_string(),
             ..SubAgentDefinition::default()
         };

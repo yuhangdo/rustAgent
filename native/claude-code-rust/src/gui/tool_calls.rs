@@ -62,14 +62,9 @@ impl ToolCall {
 }
 
 /// Tool call manager
+#[derive(Default)]
 pub struct ToolCallManager {
     pub calls: Vec<ToolCall>,
-}
-
-impl Default for ToolCallManager {
-    fn default() -> Self {
-        Self { calls: Vec::new() }
-    }
 }
 
 impl ToolCallManager {
@@ -454,7 +449,7 @@ impl ToolCallManager {
     }
 
     /// Render a diff view for file changes
-    pub fn render_diff(ui: &mut Ui, old_content: &str, new_content: &str, theme: &super::Theme) {
+    pub fn render_diff(ui: &mut Ui, old_content: &str, new_content: &str, _theme: &super::Theme) {
         use similar::{ChangeTag, TextDiff};
 
         let diff = TextDiff::from_lines(old_content, new_content);

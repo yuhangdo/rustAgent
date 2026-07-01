@@ -307,6 +307,7 @@ impl ApiClient {
         Ok(Some(parsed.input_tokens))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_chat_request(
         &self,
         messages: Vec<ChatMessage>,
@@ -379,6 +380,7 @@ impl ApiClient {
         Ok(response)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send_anthropic_request(
         &self,
         messages: Vec<ChatMessage>,
@@ -771,9 +773,7 @@ pub fn build_chat_completions_url(base_url: &str) -> String {
     let trimmed = base_url.trim_end_matches('/');
     if trimmed.ends_with("/chat/completions") {
         trimmed.to_string()
-    } else if trimmed.ends_with("/v1") {
-        format!("{}/chat/completions", trimmed)
-    } else if trimmed.ends_with("/openai") {
+    } else if trimmed.ends_with("/v1") || trimmed.ends_with("/openai") {
         format!("{}/chat/completions", trimmed)
     } else {
         format!("{}/v1/chat/completions", trimmed)
@@ -798,6 +798,7 @@ fn build_anthropic_count_tokens_url(base_url: &str) -> String {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_anthropic_messages_request(
     model: &str,
     messages: Vec<ChatMessage>,
@@ -883,7 +884,7 @@ fn split_anthropic_prompt(
                 .map(|(index, block)| AnthropicContentBlock::Text {
                     text: block.text.clone(),
                     cache_control: should_mark_org_cache_block(metadata, index)
-                        .then(|| anthropic_cache_breakpoint()),
+                        .then(anthropic_cache_breakpoint),
                 })
                 .collect::<Vec<_>>();
             anthropic_messages.push(AnthropicMessage {
@@ -1049,7 +1050,7 @@ fn convert_anthropic_tools(
                 description: tool.function.description,
                 input_schema: tool.function.parameters,
                 cache_control: (explicit_cache_breakpoint && index == last_index)
-                    .then(|| anthropic_cache_breakpoint()),
+                    .then(anthropic_cache_breakpoint),
             })
             .collect()
     })

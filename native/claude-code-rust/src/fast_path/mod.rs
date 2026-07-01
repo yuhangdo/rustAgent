@@ -835,7 +835,7 @@ fn required_string_field<'a>(input: &'a Value, field: &str) -> Result<&'a str> {
         .ok_or_else(|| anyhow!("Quick-path tool input requires string field {}.", field))
 }
 
-fn prevalidate_command_string<'a>(command: &'a str) -> Result<&'a str> {
+fn prevalidate_command_string(command: &str) -> Result<&str> {
     let normalized = command.trim();
     if normalized.is_empty() {
         return Err(anyhow!("Command cannot be empty."));

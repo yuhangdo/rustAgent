@@ -2,7 +2,6 @@
 
 use claude_code_rs::web::start_server;
 use tracing::{info, Level};
-use tracing_subscriber;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

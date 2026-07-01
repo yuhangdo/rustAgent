@@ -116,7 +116,7 @@ fn path_prefix_matches(prefix: &str, path: &str) -> bool {
         .is_some_and(|tail| tail.starts_with('/') || tail.starts_with('\\'))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PermissionPolicy {
     hard_denies: Vec<PermissionRule>,
     persisted_rules: Vec<PermissionRule>,
@@ -124,19 +124,6 @@ pub struct PermissionPolicy {
     one_time: HashMap<String, PermissionDecision>,
     plan_mode: bool,
     auto_decisions: HashMap<ToolAccess, PermissionDecision>,
-}
-
-impl Default for PermissionPolicy {
-    fn default() -> Self {
-        Self {
-            hard_denies: Vec::new(),
-            persisted_rules: Vec::new(),
-            session_rules: Vec::new(),
-            one_time: HashMap::new(),
-            plan_mode: false,
-            auto_decisions: HashMap::new(),
-        }
-    }
 }
 
 impl PermissionPolicy {

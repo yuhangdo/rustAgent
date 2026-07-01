@@ -35,16 +35,12 @@ pub enum AutoModeClassifierStage {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum AutoModeClassifierRunMode {
+    #[default]
     Both,
     Fast,
     Thinking,
-}
-
-impl Default for AutoModeClassifierRunMode {
-    fn default() -> Self {
-        Self::Both
-    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -142,7 +138,7 @@ impl AutoModeConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct AutoModeStatus {
     pub active: bool,
     pub previous_mode: Option<String>,
@@ -150,19 +146,6 @@ pub struct AutoModeStatus {
     pub model_supported: bool,
     pub circuit_broken: bool,
     pub stripped_dangerous_rules: Vec<String>,
-}
-
-impl Default for AutoModeStatus {
-    fn default() -> Self {
-        Self {
-            active: false,
-            previous_mode: None,
-            model: String::new(),
-            model_supported: false,
-            circuit_broken: false,
-            stripped_dangerous_rules: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

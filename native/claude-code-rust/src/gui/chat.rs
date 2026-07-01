@@ -8,8 +8,8 @@
 //! - Thinking process expand/collapse
 //! - Perfect markdown rendering
 
-use super::syntax_highlight::{format_code_block, CodeHighlighter};
-use super::tool_calls::{ToolCall, ToolCallManager};
+use super::syntax_highlight::format_code_block;
+use super::tool_calls::ToolCall;
 use chrono::{DateTime, Utc};
 use egui::{
     Align, Color32, Frame, Layout, Margin, RichText, Rounding, ScrollArea, Stroke, TextEdit, Ui,
@@ -88,9 +88,6 @@ pub struct ChatPanel {
     pub input_text: String,
     pub is_loading: bool,
     pub scroll_to_bottom: bool,
-    highlighter: CodeHighlighter,
-    tool_manager: ToolCallManager,
-
     /// Callback for sending messages
     on_send_message: Option<Box<dyn Fn(Vec<crate::api::ChatMessage>) + Send>>,
 }
@@ -105,8 +102,6 @@ impl Default for ChatPanel {
             input_text: String::new(),
             is_loading: false,
             scroll_to_bottom: true,
-            highlighter: CodeHighlighter::new(),
-            tool_manager: ToolCallManager::default(),
             on_send_message: None,
         }
     }
@@ -151,9 +146,10 @@ impl ChatPanel {
                             self.render_message(ui, message, theme, idx == msg_count - 1);
                         }
                         // 更新展开状态
-                        for i in 0..msg_count {
-                            self.messages[i].thinking_expanded =
-                                messages_clone[i].thinking_expanded;
+                        for (message, cloned_message) in
+                            self.messages.iter_mut().zip(messages_clone.iter())
+                        {
+                            message.thinking_expanded = cloned_message.thinking_expanded;
                         }
 
                         // Loading indicator
@@ -260,11 +256,7 @@ impl ChatPanel {
 
         // Full-width message container
         Frame::none()
-            .fill(if is_user {
-                theme.background_darkest()
-            } else {
-                theme.background_darkest()
-            })
+            .fill(theme.background_darkest())
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
 
@@ -351,7 +343,7 @@ impl ChatPanel {
             });
     }
 
-    fn render_user_avatar(&self, ui: &mut Ui, theme: &super::Theme) {
+    fn render_user_avatar(&self, ui: &mut Ui, _theme: &super::Theme) {
         Frame::none()
             .fill(Color32::from_rgb(80, 80, 80))
             .rounding(Rounding::same(8.0))
@@ -864,7 +856,7 @@ enum ContentPart<'a> {
     InlineCode(&'a str),
 }
 
-fn split_by_code_blocks(content: &str) -> Vec<ContentPart> {
+fn split_by_code_blocks(content: &str) -> Vec<ContentPart<'_>> {
     let mut parts = Vec::new();
     let mut remaining = content;
 
@@ -906,7 +898,7 @@ fn split_by_code_blocks(content: &str) -> Vec<ContentPart> {
     parts
 }
 
-fn split_inline_code(text: &str) -> Vec<ContentPart> {
+fn split_inline_code(text: &str) -> Vec<ContentPart<'_>> {
     let mut parts = Vec::new();
     let mut remaining = text;
 

@@ -16,6 +16,12 @@ pub struct AppState {
     pub start_time: std::time::Instant,
 }
 
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl AppState {
     pub fn new() -> Self {
         Self {
@@ -102,7 +108,7 @@ pub async fn search_plugins(
     let total = filtered.len();
     let page = query.page.unwrap_or(1).max(1);
     let per_page = query.per_page.unwrap_or(20).clamp(1, 100);
-    let total_pages = (total + per_page - 1) / per_page;
+    let total_pages = total.div_ceil(per_page);
 
     // Paginate
     let start = (page - 1) * per_page;

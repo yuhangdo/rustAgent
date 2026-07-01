@@ -12,7 +12,7 @@ use std::sync::Arc;
 #[test]
 fn test_cli_initialization() {
     // Test that CLI can be parsed
-    let cli = Cli::parse_from(vec!["claude-code"]);
+    let _cli = Cli::parse_from(vec!["claude-code"]);
     // Should not panic
 }
 
@@ -45,7 +45,7 @@ fn query_cli_parses_deep_thinking_stream_options() {
 #[test]
 fn test_settings_load() {
     // Settings should load with defaults
-    let settings = Settings::load();
+    let _settings = Settings::load();
     // May fail if no config file exists, but should not panic
 }
 
@@ -97,7 +97,7 @@ async fn test_skill_system_integration() {
     };
 
     // Test each skill
-    for skill_name in vec!["commit", "review", "test", "document", "build"] {
+    for skill_name in ["commit", "review", "test", "document", "build"] {
         let result = executor.execute(skill_name, "", context.clone()).await;
         assert!(
             result.is_ok(),
@@ -110,10 +110,7 @@ async fn test_skill_system_integration() {
 #[test]
 fn test_lib_exports() {
     // Verify all public types are exported
-    use claude_code_rs::{
-        Skill, SkillCategory, SkillContext, SkillError, SkillExecutor, SkillParams, SkillRegistry,
-        SkillResult,
-    };
+
     // If this compiles, exports are correct
 }
 

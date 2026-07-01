@@ -3,7 +3,6 @@
 //! Executes skills with parameter parsing and context management.
 
 use super::{Skill, SkillContext, SkillError, SkillParams, SkillResult};
-use regex::Regex;
 use std::sync::Arc;
 
 /// Skill executor
@@ -26,9 +25,9 @@ impl SkillExecutor {
         let tokens = tokenize_skill_input(input);
 
         for token in tokens {
-            if token.starts_with("--") {
+            if let Some(long_option) = token.strip_prefix("--") {
                 // Named parameter or flag
-                let parts: Vec<&str> = token[2..].splitn(2, '=').collect();
+                let parts: Vec<&str> = long_option.splitn(2, '=').collect();
                 if parts.len() == 2 {
                     // Named parameter: --key=value
                     named_params.insert(parts[0].to_string(), parts[1].to_string());
@@ -36,9 +35,11 @@ impl SkillExecutor {
                     // Flag: --flag
                     flags.insert(parts[0].to_string(), true);
                 }
-            } else if token.starts_with('-') && token.len() > 1 {
+            } else if let Some(short_flags) =
+                token.strip_prefix('-').filter(|value| !value.is_empty())
+            {
                 // Short flag: -f
-                for c in token[1..].chars() {
+                for c in short_flags.chars() {
                     flags.insert(c.to_string(), true);
                 }
             } else {
@@ -80,8 +81,8 @@ impl SkillExecutor {
     /// Validate parameters against skill schema
     fn validate_params(
         &self,
-        skill: Arc<dyn Skill>,
-        params: &SkillParams,
+        _skill: Arc<dyn Skill>,
+        _params: &SkillParams,
     ) -> Result<(), SkillError> {
         // Simple validation based on schema
         // In a full implementation, this would validate against JSON Schema
@@ -124,7 +125,7 @@ impl SkillExecutor {
             for (i, example) in examples.iter().enumerate() {
                 help.push_str(&format!("  {}. {}\n", i + 1, example));
             }
-            help.push_str("\n");
+            help.push('\n');
         }
 
         help.push_str(&format!(

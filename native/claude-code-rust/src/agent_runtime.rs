@@ -1118,6 +1118,7 @@ impl AgentRuntime {
         Ok(summary.to_string())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn prepare_turn_context(
         &self,
         system_prompt: &str,
