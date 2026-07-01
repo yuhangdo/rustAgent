@@ -61,7 +61,13 @@ Bridge capabilities currently exposed to the APK:
 - `POST /api/runs`
 - `GET /api/runs/{runId}`
 - `POST /api/runs/{runId}/cancel`
+- `GET /api/runs/{runId}/approvals`
+- `POST /api/runs/{runId}/approvals/{approvalId}`
+- `GET /api/runs/{runId}/artifacts/{artifactId}`
 - `GET /api/health`
 
 The bridge now runs a tool-aware agent loop and can emit reasoning, tool
 execution, completion, failure, and cancellation events back to the UI.
+
+The unified context, termination, permission, tool, MCP, and artifact model is
+documented in [`../../docs/unified-tool-runtime.md`](../../docs/unified-tool-runtime.md).

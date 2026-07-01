@@ -28,10 +28,10 @@ of the current app workflow, including:
 
 ## Current Build Path
 
-The Android app builds this crate as an embedded library with:
+The Android app builds a small JNI cdylib wrapper around this rlib with:
 
 ```bash
-cargo rustc --lib --target aarch64-linux-android --no-default-features --features mobile-bridge -- --crate-type cdylib
+powershell -ExecutionPolicy Bypass -File ../../scripts/build-android-rust-agent.ps1
 ```
 
 From the repo root you normally use one of these entry points instead:
@@ -58,6 +58,7 @@ mobile app mainly depends on:
 The full descriptive architecture inventory lives in:
 
 - `docs/2026-04-19-current-architecture-spec.md`
+- `../../docs/unified-tool-runtime.md`
 
 That document explains every top-level `src` module, what it contains, and
 whether it is on the current Android execution path.
