@@ -240,6 +240,31 @@ impl Tool for NoteEditTool {
         })
     }
 
+    fn access(&self) -> super::ToolAccess {
+        super::ToolAccess::Write
+    }
+
+    fn access_for_input(&self, input: &serde_json::Value) -> super::ToolAccess {
+        match input.get("operation").and_then(serde_json::Value::as_str) {
+            Some("list" | "search" | "get") => super::ToolAccess::ReadOnly,
+            _ => super::ToolAccess::Write,
+        }
+    }
+
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Managing notes",
+            self.input_schema(),
+            super::ToolAccess::Write,
+            super::ToolConcurrency::Serial,
+            super::ToolRenderKind::Json,
+            Vec::new(),
+            20_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let operation = input["operation"].as_str().ok_or_else(|| ToolError {
             message: "operation is required".to_string(),

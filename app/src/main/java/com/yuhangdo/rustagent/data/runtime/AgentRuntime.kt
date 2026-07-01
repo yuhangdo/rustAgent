@@ -6,6 +6,7 @@ import com.yuhangdo.rustagent.model.RunEventType
 import com.yuhangdo.rustagent.model.ToolApproval
 import com.yuhangdo.rustagent.model.ToolApprovalDecision
 import com.yuhangdo.rustagent.model.ToolApprovalScope
+import com.yuhangdo.rustagent.model.ToolResultPresentation
 import kotlinx.coroutines.flow.Flow
 
 data class AgentRuntimeRequest(
@@ -29,6 +30,7 @@ sealed interface AgentRuntimeEvent {
     ) : AgentRuntimeEvent
 
     data class ApprovalRequested(val approval: ToolApproval) : AgentRuntimeEvent
+    data class ToolResult(val result: ToolResultPresentation) : AgentRuntimeEvent
 }
 
 interface AgentRuntime {
@@ -42,6 +44,8 @@ interface AgentRuntime {
         decision: ToolApprovalDecision,
         scope: ToolApprovalScope,
     ) = Unit
+
+    suspend fun readArtifact(runId: String, artifactId: String): String = ""
 }
 
 fun interface AgentRuntimeResolver {

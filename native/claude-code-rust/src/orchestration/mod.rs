@@ -202,6 +202,10 @@ impl SubscribePrActivityTool {
 
 #[async_trait]
 impl Tool for SubscribePrActivityTool {
+    fn access(&self) -> crate::tools::ToolAccess {
+        crate::tools::ToolAccess::Internal
+    }
+
     fn name(&self) -> &str {
         "subscribe_pr_activity"
     }

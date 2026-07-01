@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+#[cfg(not(target_os = "android"))]
 use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -8,7 +9,9 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+#[cfg(not(target_os = "android"))]
+use tokio::process::Command;
+use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{Mutex, RwLock};
 
 use crate::config::{McpClientTransportKind, McpConfig};
@@ -352,6 +355,7 @@ impl RemoteMcpTool {
             name,
             aliases: Vec::new(),
             description: descriptor.description.clone(),
+            activity_description: format!("Calling MCP tool {}", descriptor.name),
             input_schema: descriptor.input_schema.clone(),
             output_schema: descriptor.output_schema.clone(),
             source: ToolSource::Mcp,
@@ -368,6 +372,7 @@ impl RemoteMcpTool {
             render_kind: ToolRenderKind::Json,
             deferred: true,
             always_load: false,
+            available: true,
         };
         Self {
             client,

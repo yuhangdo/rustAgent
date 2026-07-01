@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +31,7 @@ import com.yuhangdo.rustagent.feature.chat.components.ChatComposerBar
 import com.yuhangdo.rustagent.feature.chat.components.ChatMessageCard
 import com.yuhangdo.rustagent.feature.chat.components.DeepThinkingPanel
 import com.yuhangdo.rustagent.feature.chat.components.ToolApprovalDialog
+import com.yuhangdo.rustagent.feature.chat.components.ToolResultCard
 
 @Composable
 fun ChatScreen(
@@ -171,6 +174,15 @@ fun ChatScreen(
                 }
             }
 
+            state.toolResults.takeLast(3).forEach { result ->
+                ToolResultCard(
+                    result = result,
+                    onOpenArtifact = { runId, artifactId ->
+                        onIntent(ChatContract.Intent.OpenArtifact(runId, artifactId))
+                    },
+                )
+            }
+
             ChatComposerBar(
                 draftMessage = state.draftMessage,
                 isSending = state.isSending,
@@ -194,6 +206,25 @@ fun ChatScreen(
             approval = approval,
             onResolve = { decision, scope ->
                 onIntent(ChatContract.Intent.ResolveApproval(decision, scope))
+            },
+        )
+    }
+
+    state.artifactPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = { onIntent(ChatContract.Intent.CloseArtifact) },
+            title = { Text("Tool artifact ${preview.artifactId}") },
+            text = {
+                Text(
+                    text = preview.content,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            },
+            confirmButton = {
+                Button(onClick = { onIntent(ChatContract.Intent.CloseArtifact) }) {
+                    Text("Close")
+                }
             },
         )
     }

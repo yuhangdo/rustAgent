@@ -42,6 +42,23 @@ impl Tool for FileReadTool {
         })
     }
 
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Reading file",
+            self.input_schema(),
+            ToolAccess::ReadOnly,
+            super::ToolConcurrency::Safe,
+            super::ToolRenderKind::File,
+            vec![super::ToolPathField {
+                field: "file_path".into(),
+                access: super::ToolPathAccess::Read,
+            }],
+            80_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let file_path = input["file_path"].as_str().ok_or_else(|| ToolError {
             message: "file_path is required".to_string(),

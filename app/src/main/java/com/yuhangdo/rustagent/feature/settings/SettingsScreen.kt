@@ -54,6 +54,7 @@ fun SettingsScreen(
         RuntimeSection(
             settings = state.settings,
             showWorkspaceRoot = state.settings.providerType == ProviderType.EMBEDDED_RUST_AGENT,
+            showMcpServers = state.settings.providerType != ProviderType.FAKE,
             onIntent = onIntent,
         )
 

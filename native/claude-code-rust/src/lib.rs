@@ -50,13 +50,14 @@ pub mod voice;
 pub mod gui;
 #[cfg(feature = "i18n")]
 pub mod i18n;
-#[cfg(feature = "wasm")]
+#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 pub mod wasm;
 #[cfg(feature = "web")]
 pub mod web;
 
 pub use agent_runtime::{
     AgentEvent, AgentExecutionOutcome, AgentExecutionRequest, AgentExecutionResult, AgentRuntime,
+    AgentTerminationReason,
 };
 pub use api::{AnthropicClient, ApiClient, ChatMessage};
 pub use auto_mode::{
@@ -144,7 +145,7 @@ pub use gui::ClaudeCodeApp;
 pub use i18n::Translator;
 #[cfg(feature = "mobile-bridge")]
 pub use mobile_bridge::{BridgeRunRequest, BridgeRunSnapshot, MobileBridgeServer};
-#[cfg(feature = "wasm")]
+#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
 pub use wasm::ClaudeCodeWasm;
 #[cfg(feature = "web")]
 pub use web::WebServer;

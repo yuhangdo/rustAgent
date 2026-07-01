@@ -49,6 +49,23 @@ impl Tool for ExecuteCommandTool {
         })
     }
 
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Running shell command",
+            self.input_schema(),
+            super::ToolAccess::Destructive,
+            super::ToolConcurrency::Serial,
+            super::ToolRenderKind::Command,
+            vec![super::ToolPathField {
+                field: "cwd".into(),
+                access: super::ToolPathAccess::Read,
+            }],
+            40_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let command = input["command"].as_str().ok_or_else(|| ToolError {
             message: "command is required".to_string(),

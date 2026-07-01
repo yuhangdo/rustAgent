@@ -30,6 +30,25 @@ class ChatReducerTest {
         )
         assertThat(cleared.pendingApproval).isNull()
     }
+
+    @Test
+    fun toolResultsAreDeduplicatedByCallId() {
+        val reducer = ChatReducer()
+        val first = com.yuhangdo.rustagent.model.ToolResultPresentation(
+            runId = "run-1",
+            toolCallId = "call-1",
+            toolName = "search",
+            outputPreview = "first",
+            renderKind = "search",
+            artifacts = emptyList(),
+        )
+        val second = first.copy(outputPreview = "updated")
+        val state = reducer.reduce(
+            reducer.reduce(ChatContract.State(), ChatContract.Mutation.ToolResultAdded(first)),
+            ChatContract.Mutation.ToolResultAdded(second),
+        )
+        assertThat(state.toolResults).containsExactly(second)
+    }
     private val reducer = ChatReducer()
 
     @Test

@@ -20,5 +20,12 @@ class ChatReducer : Reducer<ChatContract.State, ChatContract.Mutation> {
         is ChatContract.Mutation.ErrorChanged -> previous.copy(errorMessage = mutation.value)
         is ChatContract.Mutation.DeepThinkingChanged -> previous.copy(deepThinkingPanel = mutation.panel)
         is ChatContract.Mutation.PendingApprovalChanged -> previous.copy(pendingApproval = mutation.approval)
+        is ChatContract.Mutation.ToolResultAdded -> previous.copy(
+            toolResults = previous.toolResults
+                .filterNot { it.toolCallId == mutation.result.toolCallId } + mutation.result,
+        )
+        is ChatContract.Mutation.ArtifactPreviewChanged -> previous.copy(
+            artifactPreview = mutation.preview,
+        )
     }
 }

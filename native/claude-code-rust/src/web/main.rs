@@ -1,6 +1,6 @@
 //! Web Server Main Entry Point - Plugin Marketplace Web Interface
 
-use claude_code_rs::web::{start_server, WebServer};
+use claude_code_rs::web::start_server;
 use tracing::{info, Level};
 use tracing_subscriber;
 

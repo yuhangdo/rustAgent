@@ -174,7 +174,7 @@ impl<'a> ToolExecutor<'a> {
             request_id: format!("{}:{}", request.run_id, request.tool_call_id),
             tool_name: spec.name.clone(),
             source: spec.source,
-            access: spec.access,
+            access: tool.access_for_input(&request.input),
             paths: normalized_paths,
             command: request
                 .input

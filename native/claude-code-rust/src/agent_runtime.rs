@@ -42,9 +42,9 @@ use crate::token_budget::{
     DEFAULT_MAX_OUTPUT_TOKENS, POST_COMPACT_TOKEN_BUDGET,
 };
 use crate::tools::{
-    ArtifactStore, PendingToolApproval, PermissionDecision, PermissionPolicy, ToolExecutionOutcome,
-    ToolExecutionRequest, ToolExecutor, ToolOutput, ToolRegistry, ToolResult, ToolResultStatus,
-    WorkspaceGrant,
+    ArtifactRef, ArtifactStore, PendingToolApproval, PermissionDecision, PermissionPolicy,
+    ToolExecutionOutcome, ToolExecutionRequest, ToolExecutor, ToolOutput, ToolRegistry,
+    ToolRenderKind, ToolResult, ToolResultStatus, WorkspaceGrant,
 };
 
 const DEFAULT_MAX_ITERATIONS: usize = 8;
@@ -82,6 +82,15 @@ pub struct AgentExecutionResult {
     pub iterations: usize,
     pub usage_records: Vec<AgentUsageRecord>,
     pub token_budget_state: Option<TokenBudgetState>,
+    pub termination_reason: AgentTerminationReason,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentTerminationReason {
+    FinalAnswer,
+    QuickPathAnswer,
+    PlanAwaitingApproval,
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +133,8 @@ pub enum AgentEvent {
         tool_name: String,
         output: String,
         output_preview: String,
+        artifacts: Vec<ArtifactRef>,
+        render_kind: ToolRenderKind,
     },
     ToolCallFailed {
         tool_call_id: String,
@@ -465,6 +476,7 @@ impl AgentRuntime {
                         iterations: 1,
                         usage_records,
                         token_budget_state: Some(token_budget_state.clone()),
+                        termination_reason: AgentTerminationReason::QuickPathAnswer,
                     }));
                 }
                 QuickPathExecution::Downgraded {
@@ -731,7 +743,7 @@ impl AgentRuntime {
                             event_handler
                                 .on_event(AgentEvent::ToolCallFailed {
                                     tool_call_id: tool_call.id.clone(),
-                                    tool_name,
+                                    tool_name: tool_name.clone(),
                                     error_summary: decision.reason,
                                 })
                                 .await;
@@ -808,9 +820,15 @@ impl AgentRuntime {
                             event_handler
                                 .on_event(AgentEvent::ToolCallCompleted {
                                     tool_call_id: tool_call.id.clone(),
-                                    tool_name,
+                                    tool_name: tool_name.clone(),
                                     output: tool_content.clone(),
                                     output_preview: summarize_text(&tool_content, 400),
+                                    artifacts: result.artifacts.clone(),
+                                    render_kind: self
+                                        .tool_registry
+                                        .get(&tool_name)
+                                        .map(|tool| tool.spec().render_kind)
+                                        .unwrap_or(ToolRenderKind::Text),
                                 })
                                 .await;
                             if stop_for_plan_approval {
@@ -827,6 +845,8 @@ impl AgentRuntime {
                                         iterations: iteration + 1,
                                         usage_records,
                                         token_budget_state: Some(token_budget_state.clone()),
+                                        termination_reason:
+                                            AgentTerminationReason::PlanAwaitingApproval,
                                     },
                                 ));
                             }
@@ -887,6 +907,7 @@ impl AgentRuntime {
                 iterations: iteration + 1,
                 usage_records,
                 token_budget_state: Some(token_budget_state.clone()),
+                termination_reason: AgentTerminationReason::FinalAnswer,
             }));
         }
 
@@ -909,7 +930,10 @@ impl AgentRuntime {
             .filter(|tool| is_tool_visible_for_mode(tool.name(), tool.access(), plan_mode_status))
             .filter(|tool| {
                 let spec = tool.spec();
-                !spec.deferred || spec.always_load || loaded_deferred_tools.contains(tool.name())
+                spec.available
+                    && (!spec.deferred
+                        || spec.always_load
+                        || loaded_deferred_tools.contains(tool.name()))
             })
             .map(|tool| ToolDefinition::new(tool.name(), tool.description(), tool.input_schema()))
             .collect()
@@ -1855,7 +1879,15 @@ fn resolve_workspace_path(workspace_root: &Path, raw: &str) -> String {
 }
 
 fn tool_output_message(output: &ToolOutput) -> String {
-    summarize_text(&output.content, MAX_TOOL_PAYLOAD_CHARS)
+    if output.content.chars().count() <= MAX_TOOL_PAYLOAD_CHARS {
+        output.content.clone()
+    } else {
+        output
+            .content
+            .chars()
+            .take(MAX_TOOL_PAYLOAD_CHARS)
+            .collect()
+    }
 }
 
 fn compatibility_output(result: &ToolResult) -> ToolOutput {

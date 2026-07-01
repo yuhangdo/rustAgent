@@ -65,6 +65,11 @@ class SettingsViewModel(
                 mutate(SettingsContract.Mutation.SettingsLoaded(current.copy(workspaceRoot = intent.value)))
             }
 
+            is SettingsContract.Intent.McpServersChanged -> {
+                hasUnsavedChanges = true
+                mutate(SettingsContract.Mutation.SettingsLoaded(current.copy(mcpServersJson = intent.value)))
+            }
+
             SettingsContract.Intent.SaveClicked -> save()
         }
     }

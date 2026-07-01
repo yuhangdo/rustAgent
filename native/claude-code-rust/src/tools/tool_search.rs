@@ -50,6 +50,7 @@ impl Tool for ToolSearchTool {
             name: TOOL_SEARCH_NAME.into(),
             aliases: Vec::new(),
             description: self.description().into(),
+            activity_description: "Searching available tools".into(),
             input_schema: self.input_schema(),
             output_schema: None,
             source: ToolSource::Internal,
@@ -61,6 +62,7 @@ impl Tool for ToolSearchTool {
             render_kind: ToolRenderKind::Json,
             deferred: false,
             always_load: true,
+            available: true,
         }
     }
 

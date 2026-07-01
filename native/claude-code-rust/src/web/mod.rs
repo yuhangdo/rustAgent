@@ -10,4 +10,4 @@ pub mod server;
 pub mod templates;
 
 pub use models::*;
-pub use server::WebServer;
+pub use server::{start_server, WebServer};

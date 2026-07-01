@@ -543,6 +543,7 @@ impl<'a> QuickPathExecutor<'a> {
             ToolExecutionOutcome::Completed(result)
                 if result.status == ToolResultStatus::Success =>
             {
+                let artifacts = result.artifacts.clone();
                 let content = result.model_text;
                 event_handler
                     .on_event(AgentEvent::ToolCallCompleted {
@@ -550,6 +551,12 @@ impl<'a> QuickPathExecutor<'a> {
                         tool_name: step.tool.clone(),
                         output: content.clone(),
                         output_preview: summarize_text(&content, 400),
+                        artifacts,
+                        render_kind: self
+                            .tool_registry
+                            .get(&step.tool)
+                            .map(|tool| tool.spec().render_kind)
+                            .unwrap_or(crate::tools::ToolRenderKind::Text),
                     })
                     .await;
                 (content, false)

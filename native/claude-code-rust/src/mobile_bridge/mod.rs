@@ -18,10 +18,13 @@ use tokio::sync::RwLock;
 
 use crate::agent_runtime::{AgentCancellation, AgentEvent, AgentEventHandler};
 use crate::api::ChatMessage;
-use crate::config::Settings;
+use crate::config::{McpClientTransportKind, McpConfig, McpServerStatus, Settings};
 use crate::fast_path::ExecutionModeHint;
 use crate::query_engine::{BudgetState, QueryEngine, QuerySubmitRequest, SessionUsageTotals};
-use crate::tools::{PendingToolApproval, PermissionDecision, PermissionRuleScope, ToolAccess};
+use crate::tools::{
+    ArtifactRef, ArtifactStore, PendingToolApproval, PermissionDecision, PermissionRuleScope,
+    ToolAccess, ToolRenderKind,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +59,28 @@ pub struct BridgeRequestSettings {
     pub system_prompt: String,
     #[serde(default)]
     pub auto_mode: bool,
+    #[serde(default)]
+    pub mcp_servers: Vec<BridgeMcpServerSettings>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeMcpServerSettings {
+    pub name: String,
+    #[serde(default)]
+    pub transport: McpClientTransportKind,
+    #[serde(default)]
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub headers: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -126,6 +151,51 @@ pub struct BridgeRunSnapshot {
     pub error_summary: Option<String>,
     pub events: Vec<BridgeRunEvent>,
     pub pending_approvals: Vec<BridgeToolApproval>,
+    pub tool_results: Vec<BridgeToolResult>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeToolArtifact {
+    pub artifact_id: String,
+    pub relative_path: String,
+    pub byte_size: u64,
+    pub sha256: String,
+    pub media_type: String,
+}
+
+impl From<&ArtifactRef> for BridgeToolArtifact {
+    fn from(artifact: &ArtifactRef) -> Self {
+        Self {
+            artifact_id: artifact.artifact_id.clone(),
+            relative_path: artifact.relative_path.clone(),
+            byte_size: artifact.byte_size,
+            sha256: artifact.sha256.clone(),
+            media_type: artifact.media_type.clone(),
+        }
+    }
+}
+
+impl From<&BridgeToolArtifact> for ArtifactRef {
+    fn from(artifact: &BridgeToolArtifact) -> Self {
+        Self {
+            artifact_id: artifact.artifact_id.clone(),
+            relative_path: artifact.relative_path.clone(),
+            byte_size: artifact.byte_size,
+            sha256: artifact.sha256.clone(),
+            media_type: artifact.media_type.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeToolResult {
+    pub tool_call_id: String,
+    pub tool_name: String,
+    pub output_preview: String,
+    pub render_kind: ToolRenderKind,
+    pub artifacts: Vec<BridgeToolArtifact>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -263,6 +333,37 @@ impl MobileBridgeServer {
             .ok_or_else(|| anyhow!("Run not found: {run_id}"))?;
         let approvals = handle.state.read().await.pending_approvals.clone();
         Ok(approvals)
+    }
+
+    pub async fn read_artifact(
+        &self,
+        run_id: &str,
+        artifact_id: &str,
+    ) -> Result<BridgeArtifactContent> {
+        let handle = self
+            .runs
+            .get(run_id)
+            .map(|entry| entry.clone())
+            .ok_or_else(|| anyhow!("Run not found: {run_id}"))?;
+        let state = handle.state.read().await;
+        let artifact = state
+            .tool_results
+            .iter()
+            .flat_map(|result| result.artifacts.iter())
+            .find(|artifact| artifact.artifact_id == artifact_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Artifact not found: {artifact_id}"))?;
+        let session_id = state.session_id.clone();
+        drop(state);
+        let reference = ArtifactRef::from(&artifact);
+        let workspace_root = self.resolve_workspace_root(&handle.request);
+        let workspace_store =
+            ArtifactStore::new(workspace_root.join(".claude-code").join("tool-artifacts"))?;
+        let content = match workspace_store.read(&reference) {
+            Ok(content) => content,
+            Err(_) => self.query_engine.read_artifact(&session_id, &reference)?,
+        };
+        Ok(BridgeArtifactContent { artifact, content })
     }
 
     pub async fn decide_approval(
@@ -723,6 +824,10 @@ impl MobileBridgeServer {
             .route("/api/runs/:run_id/cancel", post(cancel_run_handler))
             .route("/api/runs/:run_id/approvals", get(approvals_handler))
             .route(
+                "/api/runs/:run_id/artifacts/:artifact_id",
+                get(artifact_handler),
+            )
+            .route(
                 "/api/runs/:run_id/approvals/:approval_id",
                 post(decide_approval_handler),
             )
@@ -750,6 +855,7 @@ struct BridgeRunState {
     error_summary: Option<String>,
     events: Vec<BridgeRunEvent>,
     pending_approvals: Vec<BridgeToolApproval>,
+    tool_results: Vec<BridgeToolResult>,
 }
 
 impl BridgeRunState {
@@ -768,6 +874,7 @@ impl BridgeRunState {
             error_summary: None,
             events: Vec::new(),
             pending_approvals: Vec::new(),
+            tool_results: Vec::new(),
         }
     }
 
@@ -786,6 +893,7 @@ impl BridgeRunState {
             error_summary: self.error_summary.clone(),
             events: self.events.clone(),
             pending_approvals: self.pending_approvals.clone(),
+            tool_results: self.tool_results.clone(),
         }
     }
 }
@@ -828,10 +936,32 @@ impl AgentEventHandler for BridgeEventSink {
                     .await;
             }
             AgentEvent::ToolCallCompleted {
+                tool_call_id,
                 tool_name,
                 output_preview,
+                artifacts,
+                render_kind,
                 ..
             } => {
+                if let Some(handle) = self
+                    .server
+                    .runs
+                    .get(&self.run_id)
+                    .map(|entry| entry.clone())
+                {
+                    handle
+                        .state
+                        .write()
+                        .await
+                        .tool_results
+                        .push(BridgeToolResult {
+                            tool_call_id,
+                            tool_name: tool_name.clone(),
+                            output_preview: output_preview.clone(),
+                            render_kind,
+                            artifacts: artifacts.iter().map(BridgeToolArtifact::from).collect(),
+                        });
+                }
                 self.server
                     .append_event(
                         &self.run_id,
@@ -1141,6 +1271,13 @@ struct ApprovalDecisionResponse {
     approval_id: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeArtifactContent {
+    artifact: BridgeToolArtifact,
+    content: String,
+}
+
 async fn health_handler(State(server): State<MobileBridgeServer>) -> Json<HealthResponse> {
     Json(HealthResponse {
         ok: true,
@@ -1197,6 +1334,17 @@ async fn approvals_handler(
         .map_err(internal_error)
 }
 
+async fn artifact_handler(
+    Path((run_id, artifact_id)): Path<(String, String)>,
+    State(server): State<MobileBridgeServer>,
+) -> std::result::Result<Json<BridgeArtifactContent>, (StatusCode, String)> {
+    server
+        .read_artifact(&run_id, &artifact_id)
+        .await
+        .map(Json)
+        .map_err(internal_error)
+}
+
 async fn decide_approval_handler(
     Path((run_id, approval_id)): Path<(String, String)>,
     State(server): State<MobileBridgeServer>,
@@ -1224,6 +1372,23 @@ fn build_settings(request_settings: &BridgeRequestSettings, workspace_root: Path
     settings.model = request_settings.model.clone();
     settings.working_dir = workspace_root;
     settings.safety.auto_mode = request_settings.auto_mode;
+    settings.mcp_servers = request_settings
+        .mcp_servers
+        .iter()
+        .map(|server| McpConfig {
+            name: server.name.clone(),
+            command: server.command.clone(),
+            args: server.args.clone(),
+            env: server.env.clone(),
+            cwd: server.cwd.clone(),
+            status: McpServerStatus::Unknown,
+            capabilities: Vec::new(),
+            auto_start: true,
+            transport: server.transport,
+            url: server.url.clone(),
+            headers: server.headers.clone(),
+        })
+        .collect();
     settings
 }
 
@@ -1332,5 +1497,29 @@ mod tests {
     fn trim_for_event_caps_large_payloads() {
         let trimmed = trim_for_event("abcdef", 3);
         assert_eq!(trimmed, "abc");
+    }
+
+    #[test]
+    fn snapshot_serializes_specialized_tool_results_and_artifacts() {
+        let mut state = BridgeRunState::new("run-1", "session-1");
+        state.tool_results.push(BridgeToolResult {
+            tool_call_id: "call-1".into(),
+            tool_name: "file_read".into(),
+            output_preview: "preview".into(),
+            render_kind: ToolRenderKind::File,
+            artifacts: vec![BridgeToolArtifact {
+                artifact_id: "artifact-1".into(),
+                relative_path: "run-1/artifact-1.txt".into(),
+                byte_size: 42,
+                sha256: "abc".into(),
+                media_type: "text/plain".into(),
+            }],
+        });
+        let value = serde_json::to_value(state.snapshot()).unwrap();
+        assert_eq!(value["toolResults"][0]["renderKind"], "file");
+        assert_eq!(
+            value["toolResults"][0]["artifacts"][0]["artifactId"],
+            "artifact-1"
+        );
     }
 }

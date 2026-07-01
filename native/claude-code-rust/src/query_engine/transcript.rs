@@ -16,7 +16,9 @@ use crate::query_engine::budget::BudgetState;
 use crate::query_engine::cost::SessionUsageTotals;
 use crate::query_engine::session::QueryRunStatus;
 use crate::token_budget::TokenBudgetState;
-use crate::tools::{PendingToolApproval, PermissionDecision, PermissionRuleScope};
+use crate::tools::{
+    ArtifactRef, PendingToolApproval, PermissionDecision, PermissionRuleScope, ToolRenderKind,
+};
 
 const GLOBAL_TURN_KEY: &str = "__global__";
 
@@ -46,6 +48,10 @@ pub enum TranscriptEvent {
         call_id: String,
         tool_name: String,
         output: String,
+        #[serde(default)]
+        artifacts: Vec<ArtifactRef>,
+        #[serde(default)]
+        render_kind: Option<ToolRenderKind>,
     },
     ToolCallFailed {
         call_id: String,

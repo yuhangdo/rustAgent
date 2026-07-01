@@ -46,6 +46,23 @@ impl Tool for ListFilesTool {
         })
     }
 
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Listing files",
+            self.input_schema(),
+            ToolAccess::ReadOnly,
+            super::ToolConcurrency::Safe,
+            super::ToolRenderKind::File,
+            vec![super::ToolPathField {
+                field: "path".into(),
+                access: super::ToolPathAccess::Read,
+            }],
+            40_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let path = input["path"].as_str().ok_or_else(|| ToolError {
             message: "path is required".to_string(),

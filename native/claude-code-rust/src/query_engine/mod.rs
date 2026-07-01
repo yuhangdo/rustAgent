@@ -96,6 +96,14 @@ impl QueryEngine {
             .await
     }
 
+    pub fn read_artifact(
+        &self,
+        session_id: &str,
+        artifact: &crate::tools::ArtifactRef,
+    ) -> Result<String> {
+        Ok(ArtifactStore::new(self.session_root(session_id).join("artifacts"))?.read(artifact)?)
+    }
+
     pub async fn submit_message(
         &self,
         request: QuerySubmitRequest,
@@ -385,6 +393,8 @@ impl QueryEngine {
                             "error": "Tool execution denied by user"
                         })
                         .to_string(),
+                        artifacts: Vec::new(),
+                        render_kind: None,
                     },
                 )
                 .await?;
@@ -426,8 +436,14 @@ impl QueryEngine {
             ))
             .await;
 
-        let output = match result {
-            ToolExecutionOutcome::Completed(result) => serde_json::to_string(&result)?,
+        let (output, artifacts, render_kind) = match result {
+            ToolExecutionOutcome::Completed(result) => (
+                serde_json::to_string(&result)?,
+                result.artifacts,
+                registry
+                    .get(&pending.request.tool_name)
+                    .map(|tool| tool.spec().render_kind),
+            ),
             ToolExecutionOutcome::AwaitingApproval(_) => {
                 return Err(anyhow!(
                     "Resolved approval unexpectedly requested approval again"
@@ -441,6 +457,8 @@ impl QueryEngine {
                     call_id: pending.tool_call_id,
                     tool_name: pending.request.tool_name,
                     output,
+                    artifacts,
+                    render_kind,
                 },
             )
             .await?;
@@ -758,6 +776,8 @@ impl QueryEngine {
                             call_id: message.tool_call_id.clone().unwrap_or_default(),
                             tool_name: "tool".to_string(),
                             output: message.content.clone().unwrap_or_default(),
+                            artifacts: Vec::new(),
+                            render_kind: None,
                         },
                     )
                     .await?;
@@ -892,6 +912,8 @@ impl AgentEventHandler for PersistingEventHandler<'_> {
                 tool_call_id,
                 tool_name,
                 output,
+                artifacts,
+                render_kind,
                 ..
             } => {
                 let _ = self
@@ -902,6 +924,8 @@ impl AgentEventHandler for PersistingEventHandler<'_> {
                             call_id: tool_call_id.clone(),
                             tool_name: tool_name.clone(),
                             output: output.clone(),
+                            artifacts: artifacts.clone(),
+                            render_kind: Some(*render_kind),
                         },
                     )
                     .await;

@@ -103,6 +103,7 @@ data class ProviderSettings(
     val model: String = "gpt-4o-mini",
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
     val workspaceRoot: String = "",
+    val mcpServersJson: String = "[]",
     val fakeScenario: FakeProviderScenario = FakeProviderScenario.SUCCESS_WITH_REASONING,
 )
 
@@ -137,6 +138,22 @@ data class ToolApproval(
     val command: String?,
     val destination: String?,
     val inputPreview: String,
+)
+
+data class ToolArtifactPresentation(
+    val artifactId: String,
+    val byteSize: Long,
+    val sha256: String,
+    val mediaType: String,
+)
+
+data class ToolResultPresentation(
+    val runId: String,
+    val toolCallId: String,
+    val toolName: String,
+    val outputPreview: String,
+    val renderKind: String,
+    val artifacts: List<ToolArtifactPresentation>,
 )
 
 data class AgentRun(

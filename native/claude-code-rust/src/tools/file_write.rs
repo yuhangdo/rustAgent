@@ -50,6 +50,23 @@ impl Tool for FileWriteTool {
         })
     }
 
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Writing file",
+            self.input_schema(),
+            super::ToolAccess::Write,
+            super::ToolConcurrency::SerialPerPath,
+            super::ToolRenderKind::File,
+            vec![super::ToolPathField {
+                field: "file_path".into(),
+                access: super::ToolPathAccess::Write,
+            }],
+            12_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let file_path = input["file_path"].as_str().ok_or_else(|| ToolError {
             message: "file_path is required".to_string(),
@@ -63,15 +80,7 @@ impl Tool for FileWriteTool {
 
         let path = Path::new(file_path);
 
-        // Create parent directories if needed
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| ToolError {
-                message: format!("Failed to create directory: {}", e),
-                code: Some("directory_error".to_string()),
-            })?;
-        }
-
-        std::fs::write(path, content).map_err(|e| ToolError {
+        super::atomic_write::atomic_write(path, content.as_bytes()).map_err(|e| ToolError {
             message: format!("Failed to write file: {}", e),
             code: Some("write_error".to_string()),
         })?;

@@ -1,6 +1,67 @@
 //! Tests for Tools Module
 
-use claude_code_rs::tools::ToolRegistry;
+use claude_code_rs::tools::{ToolAccess, ToolConcurrency, ToolRegistry, ToolSource};
+use serde_json::json;
+
+#[test]
+fn every_builtin_has_a_complete_explicit_descriptor() {
+    let registry = ToolRegistry::new();
+    for tool in registry.list() {
+        let spec = tool.spec();
+        assert_eq!(spec.source, ToolSource::Builtin, "{} source", tool.name());
+        assert!(spec.available, "{} availability", tool.name());
+        assert!(
+            !spec.activity_description.trim().is_empty(),
+            "{} activity",
+            tool.name()
+        );
+        assert!(spec.max_result_chars > 0, "{} result budget", tool.name());
+        assert!(
+            !matches!(spec.concurrency, ToolConcurrency::Safe)
+                || spec.access == ToolAccess::ReadOnly,
+            "only read-only built-ins may use safe concurrency: {}",
+            tool.name()
+        );
+    }
+
+    for name in [
+        "file_read",
+        "file_write",
+        "file_edit",
+        "search",
+        "list_files",
+        "execute_command",
+        "git_operations",
+    ] {
+        assert!(
+            !registry.get(name).unwrap().spec().path_fields.is_empty(),
+            "{name} path rules"
+        );
+    }
+}
+
+#[test]
+fn multi_operation_tools_refine_access_per_invocation() {
+    let registry = ToolRegistry::new();
+    let git = registry.get("git_operations").unwrap();
+    assert_eq!(
+        git.access_for_input(&json!({"operation": "status"})),
+        ToolAccess::ReadOnly
+    );
+    assert_eq!(
+        git.access_for_input(&json!({"operation": "push"})),
+        ToolAccess::ExternalSideEffect
+    );
+    let tasks = registry.get("task_management").unwrap();
+    assert_eq!(
+        tasks.access_for_input(&json!({"operation": "list"})),
+        ToolAccess::ReadOnly
+    );
+    assert_eq!(
+        tasks.access_for_input(&json!({"operation": "create"})),
+        ToolAccess::Write
+    );
+}
 
 #[tokio::test]
 async fn test_tool_registry_creation() {

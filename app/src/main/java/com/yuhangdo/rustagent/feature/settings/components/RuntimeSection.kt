@@ -22,6 +22,7 @@ import com.yuhangdo.rustagent.model.ProviderType
 fun RuntimeSection(
     settings: ProviderSettings,
     showWorkspaceRoot: Boolean,
+    showMcpServers: Boolean,
     onIntent: (SettingsContract.Intent) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -65,6 +66,22 @@ fun RuntimeSection(
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Workspace Root (Optional)") },
                     placeholder = { Text("/data/user/0/com.yuhangdo.rustagent/files") },
+                )
+            }
+            if (showMcpServers) {
+                OutlinedTextField(
+                    value = settings.mcpServersJson,
+                    onValueChange = { onIntent(SettingsContract.Intent.McpServersChanged(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                    label = { Text("MCP Servers (JSON)") },
+                    supportingText = {
+                        Text("stdio or streamable_http; headers stay outside prompts and transcripts")
+                    },
+                    placeholder = {
+                        Text("[{\"name\":\"docs\",\"transport\":\"streamable_http\",\"url\":\"https://example.com/mcp\"}]")
+                    },
                 )
             }
         }

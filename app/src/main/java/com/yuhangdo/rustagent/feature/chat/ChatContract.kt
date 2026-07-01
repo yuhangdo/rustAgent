@@ -3,6 +3,7 @@ package com.yuhangdo.rustagent.feature.chat
 import com.yuhangdo.rustagent.model.ToolApproval
 import com.yuhangdo.rustagent.model.ToolApprovalDecision
 import com.yuhangdo.rustagent.model.ToolApprovalScope
+import com.yuhangdo.rustagent.model.ToolResultPresentation
 import com.yuhangdo.rustagent.core.ui.mvi.UiEffect
 import com.yuhangdo.rustagent.core.ui.mvi.UiIntent
 import com.yuhangdo.rustagent.core.ui.mvi.UiState
@@ -19,6 +20,8 @@ object ChatContract {
         val activeRunCount: Int = 0,
         val deepThinkingPanel: DeepThinkingPanelState? = null,
         val pendingApproval: ToolApproval? = null,
+        val toolResults: List<ToolResultPresentation> = emptyList(),
+        val artifactPreview: ArtifactPreview? = null,
     ) : UiState
 
     sealed interface Intent : UiIntent {
@@ -33,6 +36,8 @@ object ChatContract {
             val decision: ToolApprovalDecision,
             val scope: ToolApprovalScope,
         ) : Intent
+        data class OpenArtifact(val runId: String, val artifactId: String) : Intent
+        data object CloseArtifact : Intent
     }
 
     sealed interface Effect : UiEffect {
@@ -53,5 +58,12 @@ object ChatContract {
         data class ErrorChanged(val value: String?) : Mutation
         data class DeepThinkingChanged(val panel: DeepThinkingPanelState?) : Mutation
         data class PendingApprovalChanged(val approval: ToolApproval?) : Mutation
+        data class ToolResultAdded(val result: ToolResultPresentation) : Mutation
+        data class ArtifactPreviewChanged(val preview: ArtifactPreview?) : Mutation
     }
 }
+
+data class ArtifactPreview(
+    val artifactId: String,
+    val content: String,
+)

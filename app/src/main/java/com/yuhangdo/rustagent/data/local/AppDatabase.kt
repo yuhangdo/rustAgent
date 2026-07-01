@@ -64,6 +64,8 @@ data class AppSettingsEntity(
     val systemPrompt: String,
     @ColumnInfo(defaultValue = "")
     val workspaceRoot: String,
+    @ColumnInfo(defaultValue = "[]")
+    val mcpServersJson: String,
     @ColumnInfo(defaultValue = "SUCCESS_WITH_REASONING")
     val fakeScenario: String,
 )
@@ -223,7 +225,7 @@ interface RunEventDao {
         AgentRunEntity::class,
         RunEventEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -259,6 +261,7 @@ fun AppSettingsEntity.asDomain(): ProviderSettings = ProviderSettings(
     model = model,
     systemPrompt = systemPrompt,
     workspaceRoot = workspaceRoot,
+    mcpServersJson = mcpServersJson,
     fakeScenario = FakeProviderScenario.valueOf(fakeScenario),
 )
 
@@ -269,6 +272,7 @@ fun ProviderSettings.asEntity(): AppSettingsEntity = AppSettingsEntity(
     model = model,
     systemPrompt = systemPrompt,
     workspaceRoot = workspaceRoot,
+    mcpServersJson = mcpServersJson,
     fakeScenario = fakeScenario.name,
 )
 

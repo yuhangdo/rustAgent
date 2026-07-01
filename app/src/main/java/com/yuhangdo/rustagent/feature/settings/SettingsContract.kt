@@ -21,6 +21,7 @@ object SettingsContract {
         data class ModelChanged(val value: String) : Intent
         data class SystemPromptChanged(val value: String) : Intent
         data class WorkspaceRootChanged(val value: String) : Intent
+        data class McpServersChanged(val value: String) : Intent
         data object SaveClicked : Intent
     }
 

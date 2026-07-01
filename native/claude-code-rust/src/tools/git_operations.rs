@@ -84,6 +84,36 @@ impl Tool for GitOperationsTool {
         })
     }
 
+    fn access(&self) -> super::ToolAccess {
+        super::ToolAccess::Destructive
+    }
+
+    fn access_for_input(&self, input: &serde_json::Value) -> super::ToolAccess {
+        match input.get("operation").and_then(serde_json::Value::as_str) {
+            Some("status" | "log" | "diff") => super::ToolAccess::ReadOnly,
+            Some("push") => super::ToolAccess::ExternalSideEffect,
+            Some("pull") => super::ToolAccess::Network,
+            _ => super::ToolAccess::Destructive,
+        }
+    }
+
+    fn spec(&self) -> super::ToolSpec {
+        super::ToolSpec::builtin(
+            self.name(),
+            self.description(),
+            "Running Git operation",
+            self.input_schema(),
+            super::ToolAccess::Destructive,
+            super::ToolConcurrency::SerialPerPath,
+            super::ToolRenderKind::Command,
+            vec![super::ToolPathField {
+                field: "path".into(),
+                access: super::ToolPathAccess::Write,
+            }],
+            40_000,
+        )
+    }
+
     async fn execute(&self, input: serde_json::Value) -> Result<ToolOutput, ToolError> {
         let operation = input["operation"].as_str().ok_or_else(|| ToolError {
             message: "operation is required".to_string(),

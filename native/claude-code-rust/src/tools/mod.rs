@@ -1,6 +1,7 @@
 //! Tools Module - File operations, commands, search, etc.
 
 pub mod artifact;
+mod atomic_write;
 pub mod contracts;
 pub mod execute_command;
 pub mod executor;
@@ -88,6 +89,11 @@ pub trait Tool: Send + Sync {
     /// Tool access class used by safety policies such as Plan Mode.
     fn access(&self) -> ToolAccess {
         ToolAccess::Destructive
+    }
+
+    /// Refine access for multi-operation tools while keeping the descriptor conservative.
+    fn access_for_input(&self, _input: &serde_json::Value) -> ToolAccess {
+        self.access()
     }
 
     /// Stable descriptor used by discovery, validation, policy, and rendering.

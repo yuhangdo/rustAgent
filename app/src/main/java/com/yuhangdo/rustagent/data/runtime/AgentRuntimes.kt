@@ -10,6 +10,8 @@ import com.yuhangdo.rustagent.model.RunEventType
 import com.yuhangdo.rustagent.model.ToolApproval
 import com.yuhangdo.rustagent.model.ToolApprovalDecision
 import com.yuhangdo.rustagent.model.ToolApprovalScope
+import com.yuhangdo.rustagent.model.ToolArtifactPresentation
+import com.yuhangdo.rustagent.model.ToolResultPresentation
 import com.yuhangdo.rustagent.model.summarizeReasoning
 import com.yuhangdo.rustagent.runtime.NativeRustRuntimeBridge
 import com.yuhangdo.rustagent.runtime.RustEmbeddedRuntimeBridge
@@ -171,6 +173,7 @@ class EmbeddedRustAgentRuntime(
 
             var deliveredEventCount = 0
             val deliveredApprovalIds = mutableSetOf<String>()
+            val deliveredToolResultIds = mutableSetOf<String>()
             var lastReasoning = ""
             var lastAnswer = ""
 
@@ -201,6 +204,9 @@ class EmbeddedRustAgentRuntime(
                     .forEach { approval ->
                         emit(AgentRuntimeEvent.ApprovalRequested(approval.toDomain()))
                     }
+                snapshot.toolResults
+                    .filter { deliveredToolResultIds.add(it.toolCallId) }
+                    .forEach { result -> emit(AgentRuntimeEvent.ToolResult(result)) }
 
                 if (snapshot.reasoningContent != lastReasoning || snapshot.answerContent != lastAnswer) {
                     lastReasoning = snapshot.reasoningContent
@@ -265,6 +271,18 @@ class EmbeddedRustAgentRuntime(
         }
     }
 
+    override suspend fun readArtifact(runId: String, artifactId: String): String {
+        val port = nativeRustRuntimeBridge.ensureServerStarted(appStorageDir)
+        val baseUrl = "http://127.0.0.1:$port/api"
+        awaitBridgeReady(baseUrl)
+        return getJson("$baseUrl/runs/$runId/artifacts/$artifactId").use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("Artifact HTTP ${response.code}: ${response.body?.string().orEmpty().take(300)}")
+            }
+            JSONObject(response.body?.string().orEmpty()).optString("content")
+        }
+    }
+
     private fun AgentRuntimeRequest.toJson(): JSONObject = JSONObject().apply {
         put("runId", runId)
         put("sessionId", sessionId)
@@ -286,6 +304,10 @@ class EmbeddedRustAgentRuntime(
                 put("apiKey", settings.apiKey)
                 put("model", settings.model)
                 put("systemPrompt", settings.systemPrompt)
+                put(
+                    "mcpServers",
+                    runCatching { JSONArray(settings.mcpServersJson) }.getOrElse { JSONArray() },
+                )
             },
         )
         put(
@@ -347,10 +369,12 @@ private data class RuntimeRunSnapshot(
     val modelUsage: RuntimeSessionUsageTotals,
     val events: List<RuntimeRunEvent>,
     val pendingApprovals: List<RuntimeToolApproval>,
+    val toolResults: List<ToolResultPresentation>,
 ) {
     companion object {
         fun fromJson(raw: String): RuntimeRunSnapshot {
             val json = JSONObject(raw)
+            val runId = json.optString("runId")
             val eventsArray = json.optJSONArray("events") ?: JSONArray()
             val events = buildList {
                 for (index in 0 until eventsArray.length()) {
@@ -372,8 +396,38 @@ private data class RuntimeRunSnapshot(
                     add(RuntimeToolApproval.fromJson(approval))
                 }
             }
+            val toolResultsArray = json.optJSONArray("toolResults") ?: JSONArray()
+            val toolResults = buildList {
+                for (index in 0 until toolResultsArray.length()) {
+                    val result = toolResultsArray.optJSONObject(index) ?: continue
+                    val artifactsArray = result.optJSONArray("artifacts") ?: JSONArray()
+                    val artifacts = buildList {
+                        for (artifactIndex in 0 until artifactsArray.length()) {
+                            val artifact = artifactsArray.optJSONObject(artifactIndex) ?: continue
+                            add(
+                                ToolArtifactPresentation(
+                                    artifactId = artifact.optString("artifactId"),
+                                    byteSize = artifact.optLong("byteSize"),
+                                    sha256 = artifact.optString("sha256"),
+                                    mediaType = artifact.optString("mediaType"),
+                                ),
+                            )
+                        }
+                    }
+                    add(
+                        ToolResultPresentation(
+                            runId = runId,
+                            toolCallId = result.optString("toolCallId"),
+                            toolName = result.optString("toolName"),
+                            outputPreview = result.optString("outputPreview"),
+                            renderKind = result.optString("renderKind"),
+                            artifacts = artifacts,
+                        ),
+                    )
+                }
+            }
             return RuntimeRunSnapshot(
-                runId = json.optString("runId"),
+                runId = runId,
                 sessionId = json.optString("sessionId"),
                 status = json.optString("status"),
                 activeModel = json.optString("activeModel"),
@@ -385,6 +439,7 @@ private data class RuntimeRunSnapshot(
                 modelUsage = RuntimeSessionUsageTotals.fromJson(json.optJSONObject("modelUsage")),
                 events = events,
                 pendingApprovals = pendingApprovals,
+                toolResults = toolResults,
             )
         }
     }

@@ -67,6 +67,30 @@ class ChatViewModel(
             is ChatContract.Intent.RetryRun -> retryRun(intent.runId)
             is ChatContract.Intent.CancelRun -> cancelRun(intent.runId)
             is ChatContract.Intent.ResolveApproval -> resolveApproval(intent.decision, intent.scope)
+            is ChatContract.Intent.OpenArtifact -> openArtifact(intent.runId, intent.artifactId)
+            ChatContract.Intent.CloseArtifact -> mutate(
+                ChatContract.Mutation.ArtifactPreviewChanged(null),
+            )
+        }
+    }
+
+    private fun openArtifact(runId: String, artifactId: String) {
+        viewModelScope.launch {
+            try {
+                val runtime = runtimeResolver.resolve(settingsRepository.getSettings())
+                val content = runtime.readArtifact(runId, artifactId)
+                mutate(
+                    ChatContract.Mutation.ArtifactPreviewChanged(
+                        ArtifactPreview(artifactId = artifactId, content = content),
+                    ),
+                )
+            } catch (throwable: Throwable) {
+                mutate(
+                    ChatContract.Mutation.ErrorChanged(
+                        throwable.message ?: "Unable to open tool artifact.",
+                    ),
+                )
+            }
         }
     }
 
@@ -296,6 +320,10 @@ class ChatViewModel(
                 ),
             ).collect { event ->
                 when (event) {
+                    is AgentRuntimeEvent.ToolResult -> {
+                        mutate(ChatContract.Mutation.ToolResultAdded(event.result))
+                    }
+
                     is AgentRuntimeEvent.ApprovalRequested -> {
                         runRepository.markAwaitingApproval(run.id)
                         mutate(ChatContract.Mutation.PendingApprovalChanged(event.approval))
