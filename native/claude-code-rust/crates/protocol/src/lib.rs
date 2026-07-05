@@ -15,8 +15,8 @@ pub use error::{AgentError, ContextError, GatewayError, ProtocolError, StoreErro
 pub use ids::{ApprovalId, RunId, SessionId, ToolCallId, TurnId};
 pub use message::{Message, MessageRole};
 pub use model::{
-    FinishReason, ModelEvent, ModelEventStream, ModelGateway, ModelProfile, ModelRequest,
-    ModelToolCall, ToolDefinition, Usage,
+    provider_kind_for_base_url, FinishReason, ModelEvent, ModelEventStream, ModelGateway,
+    ModelProfile, ModelRequest, ModelToolCall, ProviderKind, ToolDefinition, Usage,
 };
 pub use query::{Cancellation, QueryCommand, QueryEvent, QueryEventSink, QueryOutcome};
 pub use run::{

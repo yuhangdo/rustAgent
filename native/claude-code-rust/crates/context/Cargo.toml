@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 agent-protocol.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

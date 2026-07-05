@@ -1,4 +1,5 @@
 use crate::api::{ChatMessage, ToolDefinition};
+pub use agent_protocol::{provider_kind_for_base_url, ProviderKind};
 
 pub const DEFAULT_CONTEXT_WINDOW_TOKENS: usize = 200_000;
 pub const ONE_MILLION_CONTEXT_TOKENS: usize = 1_000_000;
@@ -13,14 +14,6 @@ pub const POST_COMPACT_TOKEN_BUDGET: usize = 50_000;
 const DEFAULT_MESSAGE_ENVELOPE_TOKENS: usize = 6;
 const FIXED_ATTACHMENT_TOKEN_COST: usize = 2_000;
 const BLOCKING_OVERFLOW_TOKENS: usize = 17_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProviderKind {
-    AnthropicNative,
-    OpenAICompatible,
-    OpenRouterCompatible,
-    GeminiCompatible,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelCapability {
@@ -93,22 +86,6 @@ impl TokenBudgetState {
 
     pub fn thresholds(&self) -> TokenThresholds {
         thresholds_for_budget(self.effective_budget_tokens)
-    }
-}
-
-pub fn provider_kind_for_base_url(base_url: &str) -> ProviderKind {
-    let normalized = base_url.to_ascii_lowercase();
-    if normalized.contains("anthropic.com") {
-        ProviderKind::AnthropicNative
-    } else if normalized.contains("openrouter.ai") {
-        ProviderKind::OpenRouterCompatible
-    } else if normalized.contains("generativelanguage")
-        || normalized.contains("googleapis.com")
-        || normalized.contains("gemini")
-    {
-        ProviderKind::GeminiCompatible
-    } else {
-        ProviderKind::OpenAICompatible
     }
 }
 

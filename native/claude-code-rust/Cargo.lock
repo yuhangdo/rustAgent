@@ -116,6 +116,7 @@ name = "agent-context"
 version = "0.1.0"
 dependencies = [
  "agent-protocol",
+ "serde",
 ]
 
 [[package]]
@@ -132,6 +133,14 @@ version = "0.1.0"
 dependencies = [
  "agent-config",
  "agent-protocol",
+ "anyhow",
+ "async-trait",
+ "chrono",
+ "futures",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1070,6 +1079,8 @@ name = "claude_code_rs"
 version = "0.1.0"
 dependencies = [
  "agent-config",
+ "agent-gateway",
+ "agent-protocol",
  "anyhow",
  "askama",
  "async-trait",

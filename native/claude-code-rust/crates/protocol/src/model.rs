@@ -6,6 +6,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::{AgentError, Message, RunId, ToolCallId, TurnId};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    AnthropicNative,
+    OpenAICompatible,
+    OpenRouterCompatible,
+    GeminiCompatible,
+}
+
+pub fn provider_kind_for_base_url(base_url: &str) -> ProviderKind {
+    let normalized = base_url.to_ascii_lowercase();
+    if normalized.contains("anthropic.com") {
+        ProviderKind::AnthropicNative
+    } else if normalized.contains("openrouter.ai") {
+        ProviderKind::OpenRouterCompatible
+    } else if normalized.contains("generativelanguage")
+        || normalized.contains("googleapis.com")
+        || normalized.contains("gemini")
+    {
+        ProviderKind::GeminiCompatible
+    } else {
+        ProviderKind::OpenAICompatible
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolDefinition {
     pub name: String,

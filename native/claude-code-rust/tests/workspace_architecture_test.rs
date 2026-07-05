@@ -38,8 +38,9 @@ fn workspace_packages() -> BTreeMap<String, WorkspacePackage> {
         .map(|member| {
             let relative = member.as_str().expect("member path must be a string");
             let manifest_path = root.join(relative).join("Cargo.toml");
-            let manifest = fs::read_to_string(&manifest_path)
-                .unwrap_or_else(|error| panic!("failed to read {}: {error}", manifest_path.display()));
+            let manifest = fs::read_to_string(&manifest_path).unwrap_or_else(|error| {
+                panic!("failed to read {}: {error}", manifest_path.display())
+            });
             let value: toml::Value = toml::from_str(&manifest).expect("valid member manifest");
             let name = value["package"]["name"]
                 .as_str()
@@ -65,7 +66,10 @@ fn workspace_packages() -> BTreeMap<String, WorkspacePackage> {
 fn workspace_contains_the_twelve_core_crates() {
     let packages = workspace_packages();
     for expected in CORE_PACKAGES {
-        assert!(packages.contains_key(*expected), "missing core package {expected}");
+        assert!(
+            packages.contains_key(*expected),
+            "missing core package {expected}"
+        );
     }
 }
 

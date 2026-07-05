@@ -7,6 +7,16 @@ license.workspace = true
 [dependencies]
 agent-config.workspace = true
 agent-protocol.workspace = true
+anyhow = "1.0"
+async-trait.workspace = true
+chrono.workspace = true
+futures.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "blocking"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
 
 [lints]
 workspace = true

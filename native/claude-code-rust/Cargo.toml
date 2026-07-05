@@ -63,6 +63,8 @@ crate-type = ["rlib"]
 
 [dependencies]
 agent-config.workspace = true
+agent-gateway.workspace = true
+agent-protocol.workspace = true
 # CLI
 clap = { version = "4.5", features = ["derive", "color", "suggestions"] }
 colored = "2.1"
