@@ -1,0 +1,20 @@
+[package]
+name = "agent-marketplace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "claude-code-web"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+claude_code_rs = { path = "../..", default-features = false, features = ["web"] }
+tokio.workspace = true
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[lints]
+workspace = true

@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $crateDir = Join-Path $repoRoot "native\claude-code-rust"
-$wrapperManifestPath = Join-Path $crateDir "mobile-bridge-cdylib\Cargo.toml"
+$wrapperManifestPath = Join-Path $crateDir "ffi\mobile-bridge-cdylib\Cargo.toml"
 $jniRoot = Join-Path $repoRoot "app\src\main\jniLibs"
 
 function Resolve-ExecutablePath {

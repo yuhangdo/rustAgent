@@ -1,0 +1,17 @@
+[package]
+name = "agent-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "claude-code-gui"
+path = "src/main.rs"
+
+[dependencies]
+claude_code_rs = { path = "../..", default-features = false, features = ["gui-egui"] }
+eframe = "0.28"
+
+[lints]
+workspace = true

@@ -144,6 +144,9 @@ version = "0.1.0"
 dependencies = [
  "agent-protocol",
  "agent-tool-kernel",
+ "async-trait",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

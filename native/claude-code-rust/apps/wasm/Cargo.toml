@@ -1,0 +1,15 @@
+[package]
+name = "agent-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+claude_code_rs = { path = "../..", default-features = false, features = ["wasm"] }
+
+[lints]
+workspace = true

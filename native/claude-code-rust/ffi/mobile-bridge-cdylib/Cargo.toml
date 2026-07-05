@@ -8,5 +8,5 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-claude_code_rs = { path = "..", default-features = false, features = ["mobile-bridge"] }
+claude_code_rs = { path = "../..", default-features = false, features = ["mobile-bridge"] }
 jni = "0.21"

@@ -22,6 +22,12 @@ members = [
     "crates/subagent",
     "crates/session",
     "crates/extensions",
+    "apps/cli",
+    "apps/desktop",
+    "apps/marketplace",
+    "apps/mobile-bridge",
+    "apps/wasm",
+    "ffi/mobile-bridge-cdylib",
 ]
 
 [workspace.package]
@@ -184,22 +190,3 @@ web = ["axum", "tower", "tower-http", "askama"]
 mobile-bridge = ["axum", "jni"]
 i18n = ["fluent", "fluent-bundle", "unic-langid", "rust-embed"]
 full = ["wasm", "gui-egui", "web", "mobile-bridge", "i18n"]
-
-[[bin]]
-name = "claude-code"
-path = "src/main.rs"
-
-[[bin]]
-name = "claude-code-gui"
-path = "src/gui/main.rs"
-required-features = ["gui-egui"]
-
-[[bin]]
-name = "claude-code-web"
-path = "src/web/main.rs"
-required-features = ["web"]
-
-[[bin]]
-name = "claude-code-mobile-bridge"
-path = "src/mobile_bridge/main.rs"
-required-features = ["mobile-bridge"]

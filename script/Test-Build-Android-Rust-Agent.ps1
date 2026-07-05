@@ -4,7 +4,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $scriptPath = Join-Path $repoRoot "scripts\build-android-rust-agent.ps1"
 $source = Get-Content -Raw $scriptPath
 $cargoToml = Get-Content -Raw (Join-Path $repoRoot "native\claude-code-rust\Cargo.toml")
-$wrapperManifestPath = Join-Path $repoRoot "native\claude-code-rust\mobile-bridge-cdylib\Cargo.toml"
+$wrapperManifestPath = Join-Path $repoRoot "native\claude-code-rust\ffi\mobile-bridge-cdylib\Cargo.toml"
 
 if ($source -notmatch '"build"') {
     throw "Android Rust build script must use cargo build so Cargo plans cdylib dependencies correctly."
