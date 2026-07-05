@@ -6,6 +6,57 @@ description = "High-performance Rust implementation of Claude Code CLI"
 license = "MIT"
 repository = "https://github.com/lorryjovens-hub/claude-code-rust"
 
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/protocol",
+    "crates/config",
+    "crates/gateway",
+    "crates/context",
+    "crates/policy",
+    "crates/tool-kernel",
+    "crates/tools",
+    "crates/mcp",
+    "crates/runtime",
+    "crates/subagent",
+    "crates/session",
+    "crates/extensions",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+agent-protocol = { path = "crates/protocol" }
+agent-config = { path = "crates/config" }
+agent-gateway = { path = "crates/gateway" }
+agent-context = { path = "crates/context" }
+agent-policy = { path = "crates/policy" }
+agent-tool-kernel = { path = "crates/tool-kernel" }
+agent-tools = { path = "crates/tools" }
+agent-mcp = { path = "crates/mcp" }
+agent-runtime = { path = "crates/runtime" }
+agent-subagent = { path = "crates/subagent" }
+agent-session = { path = "crates/session" }
+agent-extensions = { path = "crates/extensions" }
+async-trait = "0.1"
+chrono = { version = "0.4", features = ["serde"] }
+futures = "0.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+tokio = { version = "1.37", features = ["full"] }
+uuid = { version = "1.8", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
 [lib]
 crate-type = ["rlib"]
 

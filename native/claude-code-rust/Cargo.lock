@@ -100,6 +100,113 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agent-config"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "agent-context"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+]
+
+[[package]]
+name = "agent-extensions"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-gateway"
+version = "0.1.0"
+dependencies = [
+ "agent-config",
+ "agent-protocol",
+]
+
+[[package]]
+name = "agent-mcp"
+version = "0.1.0"
+dependencies = [
+ "agent-config",
+ "agent-protocol",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-policy"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-protocol"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "agent-runtime"
+version = "0.1.0"
+dependencies = [
+ "agent-context",
+ "agent-policy",
+ "agent-protocol",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-session"
+version = "0.1.0"
+dependencies = [
+ "agent-config",
+ "agent-protocol",
+ "agent-runtime",
+ "agent-subagent",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-subagent"
+version = "0.1.0"
+dependencies = [
+ "agent-config",
+ "agent-protocol",
+ "agent-runtime",
+ "agent-tool-kernel",
+]
+
+[[package]]
+name = "agent-tool-kernel"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+]
+
+[[package]]
+name = "agent-tools"
+version = "0.1.0"
+dependencies = [
+ "agent-protocol",
+ "agent-tool-kernel",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
