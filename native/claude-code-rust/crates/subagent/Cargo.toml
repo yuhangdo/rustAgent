@@ -5,10 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-agent-config.workspace = true
 agent-protocol.workspace = true
-agent-runtime.workspace = true
 agent-tool-kernel.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+tokio.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

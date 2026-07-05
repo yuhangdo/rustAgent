@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import com.yuhangdo.rustagent.data.local.AppDatabase
+import com.yuhangdo.rustagent.data.local.ALL_DATABASE_MIGRATIONS
 import com.yuhangdo.rustagent.data.repository.ChatRepository
 import com.yuhangdo.rustagent.data.repository.RunRepository
 import com.yuhangdo.rustagent.data.repository.SelectedSessionRepository
@@ -32,7 +33,7 @@ class AppContainer(
         application.applicationContext,
         AppDatabase::class.java,
         "rust-agent-mobile.db",
-    ).fallbackToDestructiveMigration().build()
+    ).addMigrations(*ALL_DATABASE_MIGRATIONS).build()
 
     private val sessionRepository = SessionRepository(database.sessionDao())
     private val selectedSessionRepository = SelectedSessionRepository()
