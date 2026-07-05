@@ -188,6 +188,10 @@ dependencies = [
  "agent-policy",
  "agent-protocol",
  "agent-tool-kernel",
+ "async-trait",
+ "futures",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

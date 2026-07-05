@@ -6,9 +6,10 @@ use tokio::sync::Mutex;
 
 use crate::{
     validate_json_input, AuthorizationInput, PolicyDecision, ToolAuthorizer, ToolConcurrency,
-    ToolExecutionContext, ToolExecutionOutcome, ToolExecutionRequest, ToolPathAccess, ToolRegistry,
-    WorkspaceGrant,
+    ToolExecutionContext, ToolExecutionOutcome, ToolExecutionPort, ToolExecutionRequest,
+    ToolPathAccess, ToolRegistry, WorkspaceGrant,
 };
+use async_trait::async_trait;
 
 struct NeverCancelled;
 impl Cancellation for NeverCancelled {
@@ -153,6 +154,13 @@ impl ToolExecutor {
                 ToolExecutionOutcome::Completed(result)
             }
         }
+    }
+}
+
+#[async_trait]
+impl ToolExecutionPort for ToolExecutor {
+    async fn execute(&self, request: ToolExecutionRequest) -> ToolExecutionOutcome {
+        ToolExecutor::execute(self, request).await
     }
 }
 

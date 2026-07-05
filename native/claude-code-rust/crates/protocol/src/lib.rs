@@ -20,8 +20,8 @@ pub use model::{
 };
 pub use query::{Cancellation, QueryCommand, QueryEvent, QueryEventSink, QueryOutcome};
 pub use run::{
-    AgentRunner, ExternalRuntimeEvent, RunEvent, RunOutcome, RunRequest, RuntimeFactory,
-    RuntimeMailbox, TerminationReason,
+    AgentRunner, ExternalRuntimeEvent, RunEvent, RunEventSink, RunOutcome, RunRequest,
+    RuntimeFactory, RuntimeMailbox, TerminationReason,
 };
 pub use tool::{ApprovalRequest, ArtifactRef, ToolResult, ToolResultMessage, ToolResultStatus};
 

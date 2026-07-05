@@ -65,6 +65,11 @@ pub enum ExternalRuntimeEvent {
 }
 
 #[async_trait]
+pub trait RunEventSink: Send + Sync {
+    async fn emit(&self, event: RunEvent);
+}
+
+#[async_trait]
 pub trait AgentRunner: Send + Sync {
     async fn run(&self, request: RunRequest) -> RunOutcome;
 }

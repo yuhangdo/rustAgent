@@ -134,6 +134,11 @@ pub enum ToolExecutionOutcome {
     AwaitingApproval(ApprovalRequest),
 }
 
+#[async_trait]
+pub trait ToolExecutionPort: Send + Sync {
+    async fn execute(&self, request: ToolExecutionRequest) -> ToolExecutionOutcome;
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutput {
     pub content: String,

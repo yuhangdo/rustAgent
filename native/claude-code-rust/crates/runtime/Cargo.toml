@@ -9,6 +9,10 @@ agent-context.workspace = true
 agent-policy.workspace = true
 agent-protocol.workspace = true
 agent-tool-kernel.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
