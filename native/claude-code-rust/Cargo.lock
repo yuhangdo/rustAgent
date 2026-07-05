@@ -150,6 +150,12 @@ dependencies = [
  "agent-config",
  "agent-protocol",
  "agent-tool-kernel",
+ "async-trait",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -158,6 +164,7 @@ version = "0.1.0"
 dependencies = [
  "agent-protocol",
  "agent-tool-kernel",
+ "serde",
 ]
 
 [[package]]
@@ -209,6 +216,12 @@ name = "agent-tool-kernel"
 version = "0.1.0"
 dependencies = [
  "agent-protocol",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -217,6 +230,12 @@ version = "0.1.0"
 dependencies = [
  "agent-protocol",
  "agent-tool-kernel",
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "walkdir",
 ]
 
 [[package]]

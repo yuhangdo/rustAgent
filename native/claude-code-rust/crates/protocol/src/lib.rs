@@ -23,7 +23,7 @@ pub use run::{
     AgentRunner, ExternalRuntimeEvent, RunEvent, RunOutcome, RunRequest, RuntimeFactory,
     RuntimeMailbox, TerminationReason,
 };
-pub use tool::{ApprovalRequest, ArtifactRef, ToolResultMessage, ToolResultStatus};
+pub use tool::{ApprovalRequest, ArtifactRef, ToolResult, ToolResultMessage, ToolResultStatus};
 
 /// Protocol schema version emitted by the refactored runtime.
 pub const PROTOCOL_SCHEMA_VERSION: u32 = 2;
