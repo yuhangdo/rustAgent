@@ -6,8 +6,13 @@ license.workspace = true
 
 [dependencies]
 agent-protocol.workspace = true
+dirs.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3.10"
 
 [lints]
 workspace = true

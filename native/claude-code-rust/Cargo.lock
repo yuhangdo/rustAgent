@@ -104,7 +104,10 @@ name = "agent-config"
 version = "0.1.0"
 dependencies = [
  "agent-protocol",
+ "dirs",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror 1.0.69",
 ]
 
@@ -158,6 +161,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
+ "tokio",
 ]
 
 [[package]]
@@ -1065,6 +1069,7 @@ checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 name = "claude_code_rs"
 version = "0.1.0"
 dependencies = [
+ "agent-config",
  "anyhow",
  "askama",
  "async-trait",
