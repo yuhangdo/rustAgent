@@ -59,6 +59,7 @@ impl MemoryService for SqliteMemoryStore {
         &self,
         records: Vec<MemoryRecord>,
     ) -> Result<Vec<MemoryRecord>, MemoryError> {
+        let records = records.into_iter().map(normalize_times).collect::<Vec<_>>();
         for record in &records {
             record.validate()?;
         }
@@ -79,6 +80,31 @@ impl MemoryService for SqliteMemoryStore {
     async fn get(&self, id: &MemoryId) -> Result<Option<MemoryRecord>, MemoryError> {
         let connection = self.connection()?;
         get_record(&connection, id)
+    }
+
+    async fn list_active(
+        &self,
+        scopes: &[MemoryScope],
+    ) -> Result<Vec<MemoryRecord>, MemoryError> {
+        if scopes.is_empty() {
+            return Err(MemoryError::Invalid(
+                "at least one memory scope is required".into(),
+            ));
+        }
+        let scope_set = scopes.iter().cloned().collect::<HashSet<_>>();
+        let connection = self.connection()?;
+        let mut records = all_records(&connection)?
+            .into_iter()
+            .filter(|record| {
+                record.status == MemoryStatus::Active && scope_set.contains(&record.scope)
+            })
+            .collect::<Vec<_>>();
+        records.sort_by(|left, right| {
+            left.recorded_at
+                .cmp(&right.recorded_at)
+                .then_with(|| left.id.as_str().cmp(right.id.as_str()))
+        });
+        Ok(records)
     }
 
     async fn forget(&self, id: &MemoryId, reason: &str) -> Result<(), MemoryError> {
@@ -420,6 +446,17 @@ fn parse_status(value: &str) -> MemoryStatus {
 
 fn to_millis(value: DateTime<Utc>) -> i64 {
     value.timestamp_millis()
+}
+
+fn normalize_times(mut record: MemoryRecord) -> MemoryRecord {
+    record.recorded_at = from_millis(to_millis(record.recorded_at)).unwrap_or(record.recorded_at);
+    record.valid_from = record
+        .valid_from
+        .and_then(|value| from_millis(to_millis(value)));
+    record.valid_to = record
+        .valid_to
+        .and_then(|value| from_millis(to_millis(value)));
+    record
 }
 
 fn from_millis(value: i64) -> Option<DateTime<Utc>> {

@@ -18,6 +18,11 @@ pub trait MemoryService: Send + Sync {
 
     async fn get(&self, id: &MemoryId) -> Result<Option<MemoryRecord>, MemoryError>;
 
+    async fn list_active(
+        &self,
+        scopes: &[crate::MemoryScope],
+    ) -> Result<Vec<MemoryRecord>, MemoryError>;
+
     async fn forget(&self, id: &MemoryId, reason: &str) -> Result<(), MemoryError>;
 
     async fn append_episode(&self, episode: MemoryEpisode) -> Result<(), MemoryError>;

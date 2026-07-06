@@ -164,3 +164,38 @@ async fn forget_is_soft_and_removes_the_record_from_recall() {
         .unwrap();
     assert!(recalled.evidence.is_empty());
 }
+
+#[tokio::test]
+async fn active_records_can_be_listed_for_a_projection_without_scope_leaks() {
+    let store = SqliteMemoryStore::open_in_memory().unwrap();
+    let kept = store
+        .remember(
+            MemoryRecord::builder(
+                MemoryScope::project("a"),
+                MemoryKind::Fact,
+                "visible project fact",
+            )
+            .build()
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    store
+        .remember(
+            MemoryRecord::builder(
+                MemoryScope::project("b"),
+                MemoryKind::Fact,
+                "other project fact",
+            )
+            .build()
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let listed = store
+        .list_active(&[MemoryScope::project("a")])
+        .await
+        .unwrap();
+    assert_eq!(listed, vec![kept]);
+}
