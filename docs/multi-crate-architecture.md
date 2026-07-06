@@ -8,14 +8,17 @@ CLI / Desktop / Marketplace / Mobile / WASM
                     |
                     v
              agent-session
-                    |
-                    v
-             agent-runtime
+               /         \
+              v           v
+       agent-memory   agent-runtime
           /      |       |       \
  agent-context policy protocol tool-kernel
           ^                         ^
           |                         |
  agent-gateway       agent-tools / agent-mcp / agent-subagent
+                              |
+                              v
+                         agent-memory
 ```
 
 ## Core crates
@@ -28,6 +31,7 @@ CLI / Desktop / Marketplace / Mobile / WASM
 | `agent-context` | Prompt sections, budgets and three-level compaction | Provider implementations |
 | `agent-policy` | Modes, permission precedence and quick/slow routing | Tool execution |
 | `agent-tool-kernel` | Tool contracts, registry, schema, workspace grants and executor | Built-in or subagent implementations |
+| `agent-memory` | Episodic and durable memory, SQLite/FTS5, hybrid recall, formation and Markdown projection | Provider clients, policy or runtime control flow |
 | `agent-tools` | File, search, command, Git, task, note and plan adapters | Runtime control flow |
 | `agent-mcp` | stdio/Streamable HTTP MCP and remote tool adapters | Session persistence |
 | `agent-runtime` | Provider-independent model/tool loop and termination | Settings, storage or subagent implementation |
@@ -44,12 +48,13 @@ added there.
 
 1. An input adapter creates a `QueryCommand` with strong session/run IDs.
 2. `agent-session` persists `QueryStarted` and the user message before model I/O.
-3. The application assembler injects Gateway, Context, Policy, Tool and cancellation ports.
-4. `agent-runtime` prepares context every turn and consumes normalized `ModelEvent`s.
-5. Tool calls pass schema validation, workspace normalization and `ToolAuthorizer`.
-6. `Ask` is persisted as `ApprovalRequested` before `Suspended` is returned.
-7. Tool errors, denial, timeout and cancellation become `ToolResult` and return to the loop.
-8. Final answer, quick path, step limit, context blocked, cancellation and infrastructure failure are distinct outcomes.
+3. `agent-session` recalls scoped evidence through `agent-memory` and adds provider-independent `MemoryEvidence` to `RunRequest`.
+4. The application assembler injects Gateway, Context, Policy, Tool and cancellation ports.
+5. `agent-runtime` renders memory as untrusted user context, prepares context every turn and consumes normalized `ModelEvent`s.
+6. Tool calls pass schema validation, workspace normalization and `ToolAuthorizer`.
+7. `Ask` is persisted as `ApprovalRequested` before `Suspended` is returned.
+8. Tool errors, denial, timeout and cancellation become `ToolResult` and return to the loop.
+9. Terminal queries append searchable episodic history; final answer, quick path, step limit, context blocked, cancellation and infrastructure failure remain distinct outcomes.
 
 Subagents use `RuntimeFactory`; background completion returns through
 `RuntimeMailbox`. Runtime never references the subagent implementation.
@@ -64,8 +69,18 @@ corrupt events abort before replacement. Artifact paths and bytes are unchanged.
 Android Room stays at v4 with explicit `MIGRATION_1_2`, `MIGRATION_2_3` and
 `MIGRATION_3_4`; destructive fallback is prohibited.
 
+Long-term memory uses a separate versioned SQLite database. `memory_records`
+stores active, superseded and forgotten facts with provenance and validity;
+`memory_episodes` is append-only. FTS5 indexes are updated in the same
+transaction. Markdown files are bounded, atomic projections and are never the
+authoritative store.
+
 ## Enforced boundaries
 
 Run `scripts/check-rust-architecture.ps1`. It reads `cargo metadata` and rejects
 reverse dependencies, `anyhow` in core, `reqwest` outside Gateway/MCP, UI/FFI
 dependencies in core, and core source files above 800 lines.
+
+In particular, Runtime and Context may consume `agent-protocol::MemoryEvidence`
+but must not depend on `agent-memory`. Session and built-in memory tools own the
+memory port integration.

@@ -20,6 +20,36 @@ fn old_settings_without_schema_version_load_as_current() {
 }
 
 #[test]
+fn legacy_memory_settings_gain_hybrid_recall_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("settings.json");
+    let mut json = serde_json::to_value(Settings::default()).unwrap();
+    let memory = json["memory"].as_object_mut().unwrap();
+    let legacy_path = memory.remove("database_path").unwrap();
+    memory.insert("path".into(), legacy_path.clone());
+    for field in [
+        "recall_limit",
+        "min_relevance",
+        "evidence_token_budget",
+        "projection_enabled",
+    ] {
+        memory.remove(field);
+    }
+    fs::write(&path, serde_json::to_vec_pretty(&json).unwrap()).unwrap();
+
+    let loaded = Settings::load_from(&path).unwrap();
+
+    assert_eq!(
+        loaded.memory.database_path,
+        std::path::PathBuf::from(legacy_path.as_str().unwrap())
+    );
+    assert_eq!(loaded.memory.recall_limit, 8);
+    assert_eq!(loaded.memory.min_relevance, 0.35);
+    assert_eq!(loaded.memory.evidence_token_budget, 4_000);
+    assert!(loaded.memory.projection_enabled);
+}
+
+#[test]
 fn settings_round_trip_and_redact_secrets() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("nested/settings.json");

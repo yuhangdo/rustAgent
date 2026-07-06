@@ -9,6 +9,7 @@ RustAgent 是一个以 Android 为主要产品入口、以 Rust Agent Runtime �
 - Provider：Anthropic Native、OpenAI-compatible、OpenRouter、Gemini OpenAI-compatible。
 - Agent Loop：流式文本与 reasoning、工具循环、Quick Path、step limit、取消和明确终止原因。
 - Context：结构化 `PromptSection`、token budget、memory selection、Micro/Session/Full 三级压缩。
+- Memory：本地 SQLite/FTS5、可选向量融合、时序更新、低置信拒绝、episode 深度检索和 Markdown 投影。
 - Policy：Plan、Auto、Coordinator 模式，权限优先级和 Quick/Slow routing。
 - Tools：文件读写与编辑、搜索、命令、Git、任务、笔记、计划和 artifact 存储。
 - MCP：stdio 与 Streamable HTTP client/server，以及远端工具适配。
@@ -45,7 +46,7 @@ Context / Policy / Tool / Model ports
 Gateway / Builtin Tools / MCP / Subagent adapters
 ```
 
-12 个核心 crate 的职责：
+13 个核心 crate 的职责：
 
 | Crate | 职责 |
 | --- | --- |
@@ -55,6 +56,7 @@ Gateway / Builtin Tools / MCP / Subagent adapters
 | `agent-context` | Prompt 装配、预算、memory selection 和三级 compact |
 | `agent-policy` | 模式、权限与路由决策；不执行副作用 |
 | `agent-tool-kernel` | Tool contract、Registry、Schema、WorkspaceGrant、Executor 和 Artifact port |
+| `agent-memory` | episodic/semantic/procedural/core memory、SQLite/FTS5、混合召回和 Markdown 投影 |
 | `agent-tools` | 内置工具与文件系统 artifact adapter |
 | `agent-mcp` | MCP transport、server contract 和远端 Tool adapter |
 | `agent-runtime` | 无持久化、无具体 Provider 的 Agent Loop |
@@ -71,7 +73,7 @@ rustAgent/
 ├─ app/                              # Android Compose App
 ├─ native/claude-code-rust/
 │  ├─ apps/                          # CLI/Desktop/Web/Mobile/WASM adapters
-│  ├─ crates/                        # 12 个核心领域 crate
+│  ├─ crates/                        # 13 个核心领域 crate
 │  ├─ ffi/mobile-bridge-cdylib/      # Android JNI wrapper
 │  └─ src/                           # 迁移期兼容库
 ├─ docs/                             # 架构与设计文档
@@ -215,6 +217,8 @@ cd ../..
 ## 相关文档
 
 - [多-crate 架构](docs/multi-crate-architecture.md)
+- [混合记忆系统设计](docs/superpowers/specs/2026-07-06-hybrid-agent-memory-design.md)
+- [混合记忆系统实现](docs/agent-memory-implementation.md)
 - [统一 Tool Runtime](docs/unified-tool-runtime.md)
 - [Rust/Android 集成](native/claude-code-rust/RUST_AGENT_INTEGRATION.md)
 - [Rust Runtime README](native/claude-code-rust/README.md)

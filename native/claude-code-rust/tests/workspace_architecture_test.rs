@@ -9,6 +9,7 @@ const CORE_PACKAGES: &[&str] = &[
     "agent-context",
     "agent-policy",
     "agent-tool-kernel",
+    "agent-memory",
     "agent-tools",
     "agent-mcp",
     "agent-runtime",
@@ -63,7 +64,7 @@ fn workspace_packages() -> BTreeMap<String, WorkspacePackage> {
 }
 
 #[test]
-fn workspace_contains_the_twelve_core_crates() {
+fn workspace_contains_the_thirteen_core_crates() {
     let packages = workspace_packages();
     for expected in CORE_PACKAGES {
         assert!(
@@ -93,6 +94,8 @@ fn core_crates_live_under_crates_and_respect_forbidden_edges() {
         ("agent-runtime", "agent-subagent"),
         ("agent-tool-kernel", "agent-subagent"),
         ("agent-context", "agent-gateway"),
+        ("agent-context", "agent-memory"),
+        ("agent-runtime", "agent-memory"),
     ];
     for (from, to) in forbidden {
         let package = packages.get(from).expect("source package should exist");
@@ -119,9 +122,10 @@ fn core_dependencies_only_point_to_declared_lower_layers() {
             BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
         ),
         ("agent-tool-kernel", BTreeSet::from(["agent-protocol"])),
+        ("agent-memory", BTreeSet::from(["agent-protocol"])),
         (
             "agent-tools",
-            BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
+            BTreeSet::from(["agent-memory", "agent-protocol", "agent-tool-kernel"]),
         ),
         (
             "agent-mcp",
@@ -140,7 +144,10 @@ fn core_dependencies_only_point_to_declared_lower_layers() {
             "agent-subagent",
             BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
         ),
-        ("agent-session", BTreeSet::from(["agent-protocol"])),
+        (
+            "agent-session",
+            BTreeSet::from(["agent-memory", "agent-protocol"]),
+        ),
         (
             "agent-extensions",
             BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),

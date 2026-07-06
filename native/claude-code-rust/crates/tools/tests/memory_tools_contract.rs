@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use agent_memory::{MemoryId, MemoryService, SqliteMemoryStore};
+use agent_memory::{MemoryEpisode, MemoryId, MemoryScope, MemoryService, SqliteMemoryStore};
 use agent_protocol::{Cancellation, RunId, ToolCallId};
 use agent_tool_kernel::{ToolAccess, ToolExecutionContext, WorkspaceGrant};
 use agent_tools::register_memory_tools;
@@ -75,6 +75,17 @@ async fn memory_tools_register_with_correct_access_and_share_the_store() {
         .await
         .unwrap();
     let id = written.data.unwrap()["id"].as_str().unwrap().to_string();
+    store
+        .append_episode(
+            MemoryEpisode::new(
+                MemoryScope::project("demo"),
+                "session-1",
+                "Earlier we agreed on concise commit messages",
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
 
     let searched = registry
         .get("memory_search")
@@ -85,7 +96,9 @@ async fn memory_tools_register_with_correct_access_and_share_the_store() {
         )
         .await
         .unwrap();
-    assert_eq!(searched.data.unwrap()["evidence"][0]["id"], id);
+    let searched = searched.data.unwrap();
+    assert_eq!(searched["evidence"][0]["id"], id);
+    assert_eq!(searched["episodes"][0]["session_id"], "session-1");
 
     let fetched = registry
         .get("memory_get")

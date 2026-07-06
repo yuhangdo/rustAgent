@@ -48,11 +48,24 @@ pub struct Settings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemorySettings {
+    #[serde(default = "default_true")]
     pub enabled: bool,
-    pub path: PathBuf,
+    #[serde(default = "default_memory_database_path", alias = "path")]
+    pub database_path: PathBuf,
+    #[serde(default)]
     pub auto_memory_directory: Option<PathBuf>,
+    #[serde(default = "default_consolidation_interval")]
     pub consolidation_interval: u64,
+    #[serde(default = "default_max_memories")]
     pub max_memories: usize,
+    #[serde(default = "default_recall_limit")]
+    pub recall_limit: usize,
+    #[serde(default = "default_min_relevance")]
+    pub min_relevance: f32,
+    #[serde(default = "default_evidence_token_budget")]
+    pub evidence_token_budget: usize,
+    #[serde(default = "default_true")]
+    pub projection_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +112,22 @@ impl Default for SafetySettings {
     }
 }
 
+impl Default for MemorySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            database_path: default_memory_database_path(),
+            auto_memory_directory: None,
+            consolidation_interval: default_consolidation_interval(),
+            max_memories: default_max_memories(),
+            recall_limit: default_recall_limit(),
+            min_relevance: default_min_relevance(),
+            evidence_token_budget: default_evidence_token_budget(),
+            projection_enabled: true,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -111,11 +140,8 @@ impl Default for Settings {
             verbose: false,
             working_dir: PathBuf::from("."),
             memory: MemorySettings {
-                enabled: true,
-                path: config_dir.join("memory.json"),
-                auto_memory_directory: None,
-                consolidation_interval: 24,
-                max_memories: 1000,
+                database_path: config_dir.join("memory.db"),
+                ..MemorySettings::default()
             },
             voice: VoiceSettings {
                 enabled: false,
@@ -232,6 +258,37 @@ impl Settings {
 
 fn current_schema_version() -> u32 {
     CONFIG_SCHEMA_VERSION
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_memory_database_path() -> PathBuf {
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".claude-code")
+        .join("memory.db")
+}
+
+fn default_consolidation_interval() -> u64 {
+    24
+}
+
+fn default_max_memories() -> usize {
+    1_000
+}
+
+fn default_recall_limit() -> usize {
+    8
+}
+
+fn default_min_relevance() -> f32 {
+    0.35
+}
+
+fn default_evidence_token_budget() -> usize {
+    4_000
 }
 
 fn default_config_path() -> PathBuf {

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use agent_memory::{
-    MemoryId, MemoryKind, MemoryRecord, MemoryScope, MemoryScopeKind, MemoryService, RecallQuery,
+    EpisodeQuery, MemoryId, MemoryKind, MemoryRecord, MemoryScope, MemoryScopeKind, MemoryService,
+    RecallQuery,
 };
 use agent_protocol::ToolError;
 use agent_tool_kernel::{
@@ -48,7 +49,8 @@ impl Tool for MemorySearchTool {
                     "kind": memory_kind_schema(),
                     "limit": {"type": "integer", "minimum": 1, "maximum": 20},
                     "min_score": {"type": "number", "minimum": 0, "maximum": 1},
-                    "token_budget": {"type": "integer", "minimum": 1}
+                    "token_budget": {"type": "integer", "minimum": 1},
+                    "include_episodes": {"type": "boolean", "default": true}
                 }
             }),
         )
@@ -60,8 +62,9 @@ impl Tool for MemorySearchTool {
         _context: &ToolExecutionContext,
     ) -> Result<ToolOutput, ToolError> {
         let scope = parse_scope(&input)?;
-        let mut query = RecallQuery::new(required_string(&input, "query")?, vec![scope])
-            .map_err(memory_error)?;
+        let text = required_string(&input, "query")?;
+        let mut query =
+            RecallQuery::new(text.clone(), vec![scope.clone()]).map_err(memory_error)?;
         if let Some(limit) = input.get("limit").and_then(Value::as_u64) {
             query = query.with_limit(limit as usize);
         }
@@ -75,6 +78,22 @@ impl Tool for MemorySearchTool {
             query = query.with_kind(parse_kind(kind)?);
         }
         let bundle = self.memory.recall(query).await.map_err(memory_error)?;
+        let episodes = if input
+            .get("include_episodes")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+        {
+            let mut episode_query = EpisodeQuery::new(text, vec![scope]).map_err(memory_error)?;
+            if let Some(limit) = input.get("limit").and_then(Value::as_u64) {
+                episode_query.limit = (limit as usize).clamp(1, 20);
+            }
+            self.memory
+                .search_episodes(episode_query)
+                .await
+                .map_err(memory_error)?
+        } else {
+            Vec::new()
+        };
         let evidence = bundle
             .evidence
             .into_iter()
@@ -86,6 +105,7 @@ impl Tool for MemorySearchTool {
             .collect::<Vec<_>>();
         Ok(ToolOutput::json(json!({
             "evidence": evidence,
+            "episodes": episodes,
             "estimated_tokens": bundle.estimated_tokens,
             "rejected_candidates": bundle.rejected_candidates
         })))

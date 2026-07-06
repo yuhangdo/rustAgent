@@ -6,7 +6,7 @@ $metadata = cargo metadata --format-version 1 --no-deps --manifest-path (Join-Pa
 
 $core = @(
     "agent-protocol", "agent-config", "agent-gateway", "agent-context", "agent-policy",
-    "agent-tool-kernel", "agent-tools", "agent-mcp", "agent-runtime", "agent-subagent",
+    "agent-tool-kernel", "agent-memory", "agent-tools", "agent-mcp", "agent-runtime", "agent-subagent",
     "agent-session", "agent-extensions"
 )
 $packages = @{}
@@ -27,7 +27,9 @@ $forbiddenEdges = @(
     @("agent-runtime", "agent-session"),
     @("agent-runtime", "agent-subagent"),
     @("agent-tool-kernel", "agent-subagent"),
-    @("agent-context", "agent-gateway")
+    @("agent-context", "agent-gateway"),
+    @("agent-context", "agent-memory"),
+    @("agent-runtime", "agent-memory")
 )
 foreach ($edge in $forbiddenEdges) {
     $dependencies = @($packages[$edge[0]].dependencies | ForEach-Object { $_.name })
