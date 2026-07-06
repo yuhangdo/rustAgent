@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use agent_memory::{MemoryEpisode, MemoryScope, MemoryService, RecallQuery};
 use agent_protocol::{
     AgentError, AgentRunner, ApprovalDecision, ApprovalId, ApprovalRequest, Cancellation,
     QueryCommand, QueryEvent, QueryEventSink, QueryOutcome, RunEvent, RunEventSink, RunRequest,
@@ -29,6 +30,7 @@ pub struct QueryService {
     store: Arc<dyn SessionStore>,
     runtime: Arc<dyn RuntimeAssembler>,
     approvals: Arc<dyn ApprovalExecutor>,
+    memory: Option<Arc<dyn MemoryService>>,
 }
 
 impl QueryService {
@@ -37,11 +39,17 @@ impl QueryService {
             store,
             runtime,
             approvals: Arc::new(DefaultApprovalExecutor),
+            memory: None,
         }
     }
 
     pub fn with_approval_executor(mut self, approvals: Arc<dyn ApprovalExecutor>) -> Self {
         self.approvals = approvals;
+        self
+    }
+
+    pub fn with_memory(mut self, memory: Arc<dyn MemoryService>) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -168,6 +176,7 @@ impl QueryService {
             Ok(runner) => runner,
             Err(error) => return self.finish(command, QueryOutcome::Failed { error }).await,
         };
+        let memory = self.recall_memory(command).await;
         let outcome = runner
             .run(RunRequest {
                 session_id: command.session_id.clone(),
@@ -175,14 +184,16 @@ impl QueryService {
                 model: command.model.clone(),
                 workspace_root: command.workspace_root.clone(),
                 history,
-                memory: Vec::new(),
+                memory,
                 max_iterations: command.max_iterations,
             })
             .await;
         if let Some(error) = run_events.take_error().await {
             return self.finish(command, QueryOutcome::Failed { error }).await;
         }
-        self.finish(command, outcome.into()).await
+        let outcome = self.finish(command, outcome.into()).await;
+        self.append_terminal_episode(command, &outcome).await;
+        outcome
     }
 
     async fn finish(&self, command: &QueryCommand, outcome: QueryOutcome) -> QueryOutcome {
@@ -200,6 +211,61 @@ impl QueryService {
             Err(error) => QueryOutcome::Failed { error },
         }
     }
+
+    async fn recall_memory(&self, command: &QueryCommand) -> Vec<agent_protocol::MemoryEvidence> {
+        let Some(memory) = &self.memory else {
+            return Vec::new();
+        };
+        let query =
+            match RecallQuery::new(command.input.content.clone(), vec![project_scope(command)]) {
+                Ok(query) => query,
+                Err(_) => return Vec::new(),
+            };
+        match memory.recall(query).await {
+            Ok(bundle) => bundle
+                .evidence
+                .into_iter()
+                .map(agent_memory::RecallEvidence::into_protocol)
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    async fn append_terminal_episode(&self, command: &QueryCommand, outcome: &QueryOutcome) {
+        let Some(memory) = &self.memory else {
+            return;
+        };
+        let payload = match outcome {
+            QueryOutcome::Completed { answer, .. } => {
+                format!("User:\n{}\n\nAssistant:\n{}", command.input.content, answer)
+            }
+            QueryOutcome::Cancelled => {
+                format!("User:\n{}\n\nOutcome: cancelled", command.input.content)
+            }
+            QueryOutcome::Failed { error } => format!(
+                "User:\n{}\n\nOutcome: failed ({error})",
+                command.input.content
+            ),
+            QueryOutcome::Suspended { .. } => return,
+        };
+        let Ok(mut episode) = MemoryEpisode::new(
+            project_scope(command),
+            command.session_id.to_string(),
+            payload,
+        ) else {
+            return;
+        };
+        episode.sources.push(format!("run:{}", command.run_id));
+        let _ = memory.append_episode(episode).await;
+    }
+}
+
+fn project_scope(command: &QueryCommand) -> MemoryScope {
+    let root = command
+        .workspace_root
+        .canonicalize()
+        .unwrap_or_else(|_| command.workspace_root.clone());
+    MemoryScope::project(root.to_string_lossy())
 }
 
 struct DefaultApprovalExecutor;

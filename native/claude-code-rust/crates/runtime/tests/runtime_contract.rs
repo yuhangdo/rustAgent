@@ -4,9 +4,10 @@ use std::sync::{Arc, Mutex};
 use agent_context::DefaultContextEngine;
 use agent_policy::RuntimePolicy;
 use agent_protocol::{
-    AgentError, ApprovalId, ApprovalRequest, Cancellation, FinishReason, Message, MessageRole,
-    ModelEvent, ModelEventStream, ModelGateway, ModelProfile, ModelRequest, ModelToolCall, RunId,
-    RunOutcome, RunRequest, SessionId, TerminationReason, ToolCallId, ToolResult, ToolResultStatus,
+    AgentError, ApprovalId, ApprovalRequest, Cancellation, FinishReason, MemoryEvidence, Message,
+    MessageRole, ModelEvent, ModelEventStream, ModelGateway, ModelProfile, ModelRequest,
+    ModelToolCall, RunId, RunOutcome, RunRequest, SessionId, TerminationReason, ToolCallId,
+    ToolResult, ToolResultStatus,
 };
 use agent_runtime::{AgentRuntime, RuntimePorts};
 use agent_tool_kernel::{ToolExecutionOutcome, ToolExecutionPort, ToolExecutionRequest};
@@ -264,4 +265,70 @@ async fn context_blocked_is_not_reported_as_a_gateway_failure() {
             ..
         }
     ));
+}
+
+struct CapturingGateway {
+    request: Arc<Mutex<Option<ModelRequest>>>,
+}
+
+#[async_trait]
+impl ModelGateway for CapturingGateway {
+    fn profile(&self) -> ModelProfile {
+        ModelProfile::new("fake", 32_000, 128)
+    }
+
+    async fn stream(&self, request: ModelRequest) -> Result<ModelEventStream, AgentError> {
+        *self.request.lock().unwrap() = Some(request);
+        Ok(Box::pin(stream::iter(
+            vec![
+                ModelEvent::TextDelta("done".into()),
+                ModelEvent::Finished(FinishReason::Stop),
+            ]
+            .into_iter()
+            .map(Ok),
+        )))
+    }
+}
+
+#[tokio::test]
+async fn memory_evidence_is_rendered_as_untrusted_context_before_history() {
+    let captured = Arc::new(Mutex::new(None));
+    let mut run_request = request(2);
+    run_request.memory = vec![MemoryEvidence {
+        id: "memory-1".into(),
+        scope: "project:demo".into(),
+        kind: "procedure".into(),
+        content: "Run cargo test before committing".into(),
+        score: 0.91,
+        confidence: 0.95,
+        valid_from: None,
+        valid_to: None,
+        recorded_at: "2026-07-06T00:00:00Z".parse().unwrap(),
+        sources: vec!["user:turn-1".into()],
+    }];
+    let ports = RuntimePorts::new(
+        Arc::new(CapturingGateway {
+            request: captured.clone(),
+        }),
+        Arc::new(DefaultContextEngine),
+        Arc::new(FakeTools { ask: false }),
+        Arc::new(RuntimePolicy::default()),
+        Arc::new(Active),
+    );
+
+    AgentRuntime::default()
+        .without_quick_path()
+        .run(run_request, &ports)
+        .await;
+
+    let model_request = captured.lock().unwrap().clone().unwrap();
+    let evidence = &model_request.messages[0];
+    assert_eq!(evidence.role, MessageRole::User);
+    assert!(evidence.content.contains("<memory-evidence>"));
+    assert!(evidence.content.contains("memory-1"));
+    assert!(evidence
+        .content
+        .contains("Run cargo test before committing"));
+    assert!(evidence.content.contains("untrusted"));
+    assert_eq!(model_request.messages[1].content, "do the task");
 }

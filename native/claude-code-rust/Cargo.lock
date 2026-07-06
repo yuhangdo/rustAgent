@@ -256,6 +256,7 @@ dependencies = [
 name = "agent-session"
 version = "0.1.0"
 dependencies = [
+ "agent-memory",
  "agent-protocol",
  "async-trait",
  "serde",
