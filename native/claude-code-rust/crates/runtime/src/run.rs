@@ -267,12 +267,7 @@ async fn complete(
     termination: TerminationReason,
     ports: &RuntimePorts,
 ) -> RunOutcome {
-    ports
-        .events
-        .emit(RunEvent::Completed {
-            termination,
-        })
-        .await;
+    ports.events.emit(RunEvent::Completed { termination }).await;
     RunOutcome::Completed {
         answer,
         reasoning,
