@@ -248,6 +248,7 @@ fn run_request(task_id: &str, definition: &AgentDefinition, prompt: &str) -> Run
         model: definition.model.clone(),
         workspace_root: definition.workspace_root.clone(),
         history: vec![Message::new(MessageRole::User, prompt)],
+        memory: Vec::new(),
         max_iterations: definition.max_iterations,
     }
 }

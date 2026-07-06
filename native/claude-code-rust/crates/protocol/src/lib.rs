@@ -5,6 +5,7 @@
 
 mod error;
 mod ids;
+mod memory;
 mod message;
 mod model;
 mod query;
@@ -13,6 +14,7 @@ mod tool;
 
 pub use error::{AgentError, ContextError, GatewayError, ProtocolError, StoreError, ToolError};
 pub use ids::{ApprovalId, RunId, SessionId, ToolCallId, TurnId};
+pub use memory::MemoryEvidence;
 pub use message::{Message, MessageRole};
 pub use model::{
     provider_kind_for_base_url, FinishReason, ModelEvent, ModelEventStream, ModelGateway,

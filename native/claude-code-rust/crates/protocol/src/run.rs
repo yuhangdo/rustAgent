@@ -4,7 +4,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AgentError, ApprovalRequest, Message, ModelEvent, RunId, SessionId, ToolResultMessage, Usage,
+    AgentError, ApprovalRequest, MemoryEvidence, Message, ModelEvent, RunId, SessionId,
+    ToolResultMessage, Usage,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +25,8 @@ pub struct RunRequest {
     pub model: String,
     pub workspace_root: PathBuf,
     pub history: Vec<Message>,
+    #[serde(default)]
+    pub memory: Vec<MemoryEvidence>,
     pub max_iterations: usize,
 }
 

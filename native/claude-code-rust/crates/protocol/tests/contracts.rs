@@ -2,8 +2,8 @@ use std::pin::Pin;
 
 use agent_protocol::{
     AgentError, Cancellation, Message, MessageRole, ModelEvent, ModelEventStream, ModelGateway,
-    ModelProfile, ModelRequest, QueryCommand, QueryEvent, QueryOutcome, RunEvent, RunId,
-    RunOutcome, SessionId, TerminationReason, ToolCallId, TurnId, Usage,
+    MemoryEvidence, ModelProfile, ModelRequest, QueryCommand, QueryEvent, QueryOutcome, RunEvent,
+    RunId, RunOutcome, RunRequest, SessionId, TerminationReason, ToolCallId, TurnId, Usage,
 };
 use async_trait::async_trait;
 use futures::{stream, Stream};
@@ -47,6 +47,30 @@ fn query_and_run_contracts_use_one_domain_vocabulary() {
         }),
         QueryEvent::Run(RunEvent::Started { .. })
     ));
+}
+
+#[test]
+fn run_request_carries_soft_memory_evidence() {
+    let evidence = MemoryEvidence::new(
+        "mem-1",
+        "project:rust-agent",
+        "fact",
+        "Android builds require NDK 27",
+    )
+    .with_source("session:s1:event:e1");
+    let request = RunRequest {
+        session_id: SessionId::from("session-1"),
+        run_id: RunId::from("run-1"),
+        model: "sonnet".to_string(),
+        workspace_root: "workspace".into(),
+        history: vec![Message::new(MessageRole::User, "build Android")],
+        memory: vec![evidence.clone()],
+        max_iterations: 8,
+    };
+
+    let value = serde_json::to_value(&request).unwrap();
+    assert_eq!(value["memory"][0]["id"], "mem-1");
+    assert_eq!(evidence.sources, vec!["session:s1:event:e1"]);
 }
 
 struct FakeGateway;

@@ -91,6 +91,7 @@ fn request(max_iterations: usize) -> RunRequest {
         model: "fake".into(),
         workspace_root: ".".into(),
         history: vec![Message::new(MessageRole::User, "do the task")],
+        memory: Vec::new(),
         max_iterations,
     }
 }

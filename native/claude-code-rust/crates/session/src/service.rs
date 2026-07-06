@@ -175,6 +175,7 @@ impl QueryService {
                 model: command.model.clone(),
                 workspace_root: command.workspace_root.clone(),
                 history,
+                memory: Vec::new(),
                 max_iterations: command.max_iterations,
             })
             .await;
