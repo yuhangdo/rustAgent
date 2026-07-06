@@ -1,279 +1,224 @@
-# Rust Agent Lite
+# RustAgent
 
-The production Rust runtime under `native/claude-code-rust` is organized as a
-12-crate Ports & Adapters workspace. See
-[Agent workspace architecture](docs/multi-crate-architecture.md) for ownership,
-query flow, migrations, and enforced dependency rules.
+RustAgent 是一个以 Android 为主要产品入口、以 Rust Agent Runtime 为核心的多端智能代理项目。它提供统一的模型网关、上下文管理、工具执行、权限审批、MCP、Subagent、会话持久化和扩展机制，并支持 CLI、Desktop、Marketplace/Web、Mobile Bridge 与 WASM 等入口。
 
-一个独立的 Rust agent 子项目，目标是用尽量少的代码把下面几块真正接起来：
+当前 Rust 实现位于 `native/claude-code-rust`，采用 Ports & Adapters 多-crate workspace。核心原则是：入口只负责适配，Session 负责编排与持久化，Runtime 只运行 Agent Loop，Provider、工具、MCP 和 Subagent 都通过 port 注入。
 
-- OpenAI-compatible Chat Completions provider
-- CLI 和 Telegram 两种入口
-- session / memory / skills
-- 基础工具：`bash`、`read_file`、`write_file`、`web_fetch`
+## 主要能力
 
-它不是 OpenClaw 全量功能的 Rust 重写版，而是一个可以单独运行、便于本机实验和集成验证的最小内核。
+- Provider：Anthropic Native、OpenAI-compatible、OpenRouter、Gemini OpenAI-compatible。
+- Agent Loop：流式文本与 reasoning、工具循环、Quick Path、step limit、取消和明确终止原因。
+- Context：结构化 `PromptSection`、token budget、memory selection、Micro/Session/Full 三级压缩。
+- Policy：Plan、Auto、Coordinator 模式，权限优先级和 Quick/Slow routing。
+- Tools：文件读写与编辑、搜索、命令、Git、任务、笔记、计划和 artifact 存储。
+- MCP：stdio 与 Streamable HTTP client/server，以及远端工具适配。
+- Subagent：同步与后台运行、stop/restart、mailbox 通知和 sidechain transcript。
+- Session：事件 transcript、审批挂起/恢复、显式 schema version 和可恢复迁移。
+- Extensions：Skills、Plugins、Hooks 和扩展工具注册。
+- Android：Compose UI、Room 持久化、嵌入式 Rust Mobile Bridge、arm64-v8a 与 x86_64 构建。
 
-## 目录
+## 产品入口
 
-- `src/main.rs`: 程序入口，支持 `cli` / `once` / `telegram`
-- `src/agent.rs`: agent 主循环，负责 tool calling
-- `src/openai.rs`: OpenAI-compatible `/chat/completions` 客户端
-- `src/memory.rs`: session、文件记忆、SQLite 向量记忆、历史压缩
-- `src/tools.rs`: `bash` / `read_file` / `write_file` / `web_fetch`
-- `src/skills.rs`: skills 加载和匹配
-- `src/telegram.rs`: Telegram polling adapter
-- `run-kimi.sh`: 本机快速启动脚本
+| 入口 | 位置 | 说明 |
+| --- | --- | --- |
+| Android App | `app/` | Compose 客户端，默认产品入口 |
+| CLI | `native/claude-code-rust/apps/cli` | 交互式与单次 Query |
+| Desktop | `native/claude-code-rust/apps/desktop` | egui/eframe 桌面入口 |
+| Marketplace | `native/claude-code-rust/apps/marketplace` | Web 与插件市场入口 |
+| Mobile Bridge | `native/claude-code-rust/apps/mobile-bridge` | 本地 HTTP bridge |
+| WASM | `native/claude-code-rust/apps/wasm` | 浏览器适配层 |
+| Android FFI | `native/claude-code-rust/ffi/mobile-bridge-cdylib` | JNI `cdylib` 包装 |
 
-## 运行要求
+## 整体架构
 
-- Rust stable toolchain
-- 一个可用的 OpenAI-compatible API key
-- 可选：`TELEGRAM_BOT_TOKEN`
+一次 Query 的主路径如下：
 
-当前已验证可直接运行的提供方组合：
+```text
+Input Adapter
+      ↓
+agent-session
+      ↓
+agent-runtime
+      ↓
+Context / Policy / Tool / Model ports
+      ↑
+Gateway / Builtin Tools / MCP / Subagent adapters
+```
 
-- Moonshot / Kimi
-- `OPENAI_BASE_URL=https://api.moonshot.cn/v1`
-- `OPENAI_MODEL=moonshot-v1-auto`
+12 个核心 crate 的职责：
 
-说明：
+| Crate | 职责 |
+| --- | --- |
+| `agent-protocol` | 强类型 ID、Message、Query/Run 事件、结果、错误和底层 port |
+| `agent-config` | Provider、MCP、安全与运行配置 |
+| `agent-gateway` | Provider client、wire DTO 和流式事件归一化 |
+| `agent-context` | Prompt 装配、预算、memory selection 和三级 compact |
+| `agent-policy` | 模式、权限与路由决策；不执行副作用 |
+| `agent-tool-kernel` | Tool contract、Registry、Schema、WorkspaceGrant、Executor 和 Artifact port |
+| `agent-tools` | 内置工具与文件系统 artifact adapter |
+| `agent-mcp` | MCP transport、server contract 和远端 Tool adapter |
+| `agent-runtime` | 无持久化、无具体 Provider 的 Agent Loop |
+| `agent-subagent` | 子代理定义、生命周期、后台任务和 mailbox |
+| `agent-session` | Query application service、transcript、审批和迁移 |
+| `agent-extensions` | Skills、Plugins、Hooks 和扩展工具 |
 
-- 这个项目通过 OpenAI-compatible `/chat/completions` 接口调用模型
-- 并不是只支持 OpenAI 官方
-- 只要你的提供方兼容这套接口，通常都可以接
+详细依赖边界、Query 生命周期与持久化设计见 [Agent workspace architecture](docs/multi-crate-architecture.md)。
+
+## 目录结构
+
+```text
+rustAgent/
+├─ app/                              # Android Compose App
+├─ native/claude-code-rust/
+│  ├─ apps/                          # CLI/Desktop/Web/Mobile/WASM adapters
+│  ├─ crates/                        # 12 个核心领域 crate
+│  ├─ ffi/mobile-bridge-cdylib/      # Android JNI wrapper
+│  └─ src/                           # 迁移期兼容库
+├─ docs/                             # 架构与设计文档
+├─ scripts/                          # 构建与架构检查
+├─ gradlew / gradlew.bat
+└─ settings.gradle.kts
+```
+
+`native/claude-code-rust/src` 当前保留为旧入口行为的兼容层；新领域能力必须进入对应 `agent-*` crate，不能继续堆入兼容层。
+
+## 环境要求
+
+- Rust stable toolchain。
+- JDK 17。
+- Android SDK；构建嵌入式 Rust 时需要项目脚本可识别的 Android NDK。
+- Windows 使用 PowerShell/`gradlew.bat`；macOS/Linux 使用 shell/`gradlew`。
+- 至少一个支持的模型 API key。
 
 ## 快速开始
 
-### 1. 编译
+### 构建并测试 Android
 
-在 `rust-agent/` 目录下运行：
+Windows：
 
-```bash
-cargo build
+```powershell
+./gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 
-编译完成后，二进制会在：
+macOS/Linux：
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+```
+
+构建过程会生成 arm64-v8a 与 x86_64 的嵌入式 Rust 动态库。Debug APK 位于：
 
 ```text
-target/debug/rust-agent-lite
+app/build/outputs/apk/debug/app-debug.apk
 ```
 
-### 2. 配置本地环境
+也可以直接用 Android Studio 打开仓库根目录运行 `app`。
 
-推荐在 `rust-agent/` 目录下创建一个本地文件 `.env.local`：
+### 构建 Rust workspace
 
-```bash
-OPENAI_API_KEY=your_api_key
-OPENAI_BASE_URL=https://api.moonshot.cn/v1
-OPENAI_MODEL=moonshot-v1-auto
+```powershell
+cd native/claude-code-rust
+cargo build --workspace
 ```
 
-如果你需要 Telegram，再额外加上：
+### 配置 Provider
 
-```bash
-TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+Provider URL 使用 `API_BASE_URL`。API key 会根据 URL 自动选择对应环境变量：
+
+| Provider | Base URL 示例 | API key 环境变量 |
+| --- | --- | --- |
+| Anthropic | `https://api.anthropic.com` | `ANTHROPIC_API_KEY` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` |
+| OpenAI-compatible | Provider 的 `/v1` 地址 | `OPENAI_API_KEY`，或对应 Provider key |
+
+PowerShell 示例：
+
+```powershell
+$env:API_BASE_URL = "https://openrouter.ai/api/v1"
+$env:OPENROUTER_API_KEY = "your-api-key"
+cd native/claude-code-rust
+cargo run -p agent-cli -- --model "anthropic/claude-sonnet-4" query --prompt "分析当前项目架构"
 ```
 
-可选配置：
+输出 reasoning：
 
-```bash
-AGENT_WORKDIR=/path/to/workspace
-AGENT_DATA_DIR=/path/to/data
-AGENT_SKILLS_DIRS="/path/to/skills:/another/skills"
-OPENAI_TIMEOUT_SECS=60
-AGENT_CONTEXT_BUDGET=18000
-AGENT_MAX_TOOL_ROUNDTRIPS=6
-AGENT_MAX_FILE_CHARS=8000
-AGENT_MAX_WEB_CHARS=8000
-AGENT_MEMORY_TOP_K=4
+```powershell
+cargo run -p agent-cli -- query --prompt "检查这个项目" --think --reasoning-effort high
 ```
 
-默认行为：
+也可以通过 CLI 写入 `~/.claude-code/settings.json`：
 
-- `AGENT_WORKDIR` 默认是当前仓库根目录
-- `AGENT_DATA_DIR` 默认是 `rust-agent/.agent-data`
-- `AGENT_SKILLS_DIRS` 默认扫描：
-  - 仓库根 `skills/`
-  - `rust-agent/examples/skills/`
-
-### 3. 启动 CLI
-
-如果你已经写好了 `.env.local`，最方便的方式是：
-
-```bash
-./run-kimi.sh
+```powershell
+cargo run -p agent-cli -- config set base_url "https://openrouter.ai/api/v1"
+cargo run -p agent-cli -- config set model "anthropic/claude-sonnet-4"
 ```
 
-这个脚本会：
+API key 建议放在环境变量中，不要提交到仓库。
 
-- 自动加载 `rust-agent/.env.local`
-- 检查 `OPENAI_API_KEY`
-- 启动：
+## Query 与工具语义
 
-```bash
-./target/debug/rust-agent-lite cli --session agent:main:main
+1. Input Adapter 创建 `QueryCommand`。
+2. Session 在任何模型 I/O 前持久化用户消息。
+3. Runtime 每轮调用 Context 生成 `PreparedContext`，再通过 `ModelGateway` 获取统一 `ModelEvent`。
+4. ToolCall 先经过 Schema、WorkspaceGrant 和 `ToolAuthorizer`。
+5. `Ask` 会先持久化审批事件，再返回 `Suspended`。
+6. Tool 拒绝、超时、取消和执行错误会形成普通 `ToolResult`，不会直接杀死 Run。
+7. 超大工具输出写入 artifact，模型只接收有界摘要和 artifact 引用。
+8. 最终回答、Quick Path、取消、step limit、context blocked 与基础设施错误均有独立 outcome。
+
+## 数据与迁移
+
+- Rust Session 当前 schema 为 v2；manifest 和 transcript envelope 都包含 `schema_version`。
+- v1→v2 迁移使用 migration lock、临时文件、`.v1.bak` 备份和原子替换。
+- 未知或损坏事件会在替换旧数据前中止迁移。
+- Android Room 当前 schema 为 v4，提供显式 `1→2`、`2→3`、`3→4` migration。
+- Android 数据库不使用 destructive migration fallback。
+
+## 开发与验证
+
+在 `native/claude-code-rust` 下运行：
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
 ```
 
-如果你不想用脚本，也可以手动运行：
+在仓库根目录运行架构约束：
 
-```bash
-export OPENAI_API_KEY=your_api_key
-export OPENAI_BASE_URL=https://api.moonshot.cn/v1
-export OPENAI_MODEL=moonshot-v1-auto
-./target/debug/rust-agent-lite cli --session agent:main:main
+```powershell
+./scripts/check-rust-architecture.ps1
 ```
 
-### 4. 单次执行
+该检查读取 `cargo metadata`，并阻止：
 
-适合 smoke test：
+- Runtime 反向依赖 Session/Subagent。
+- Tool Kernel 依赖 Subagent。
+- Context 依赖 Gateway implementation。
+- 核心 crate 使用 `anyhow`。
+- `reqwest` 泄漏到 Gateway/MCP 之外。
+- UI/FFI 依赖进入核心 crate。
+- 核心 Rust 源文件超过 800 行。
 
-```bash
-./target/debug/rust-agent-lite once "请只回复 ok"
+完整验收：
+
+```powershell
+cd native/claude-code-rust
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+cd ../..
+./gradlew.bat :app:testDebugUnitTest :app:assembleDebug --no-daemon
 ```
 
-### 5. 启动 Telegram
+## 相关文档
 
-在 `.env.local` 或 shell 里设置好 `TELEGRAM_BOT_TOKEN` 后运行：
+- [多-crate 架构](docs/multi-crate-architecture.md)
+- [统一 Tool Runtime](docs/unified-tool-runtime.md)
+- [Rust/Android 集成](native/claude-code-rust/RUST_AGENT_INTEGRATION.md)
+- [Rust Runtime README](native/claude-code-rust/README.md)
 
-```bash
-./target/debug/rust-agent-lite telegram
-```
+## 当前状态
 
-当前 Telegram 模式使用 polling，不是 webhook。
-
-## CLI 命令
-
-启动 CLI 后，内置命令有：
-
-- `/help`
-- `/reset`
-- `/session`
-- `/sessions`
-- `/skills`
-- `/skills <query>`
-- `/memory <query>`
-- `/exit`
-
-这些命令的作用分别是：
-
-- `/help`: 查看帮助
-- `/reset`: 清空当前 session
-- `/session`: 查看当前 session 最近消息
-- `/sessions`: 列出本地 session
-- `/skills`: 列出已加载 skills
-- `/skills <query>`: 查看命中的 skills
-- `/memory <query>`: 查看 memory 命中
-- `/exit`: 退出 CLI
-
-## Telegram 命令
-
-Telegram 模式下内置：
-
-- `/help`
-- `/reset`
-- `/session`
-- `/skills`
-- `/skills <query>`
-- `/memory <query>`
-
-## 设计说明
-
-### 1. Context 组装
-
-每次请求会组合这些上下文：
-
-- 最近 session tail
-- 较早历史的压缩摘要
-- 文件记忆命中结果
-- SQLite 向量记忆命中结果
-- skills 命中结果
-
-### 2. Context 压缩
-
-这里不是再额外调用一个摘要模型，而是把较早轮次压缩成结构化摘要，只保留最近若干条完整对话。这样实现更简单，也更稳定。
-
-### 3. 双层 Memory
-
-文件层：
-
-- 每轮 user / assistant 对话写入 `memory/files/YYYY-MM-DD.md`
-- 用简单关键词做检索
-
-SQLite 层：
-
-- 每轮对话写入 SQLite
-- 用本地哈希 embedding 建向量
-- 在 Rust 侧做 cosine similarity 检索
-
-这样不依赖额外 embedding provider，也能单独运行。
-
-### 4. tools
-
-当前内置工具：
-
-- `bash`
-- `read_file`
-- `write_file`
-- `web_fetch`
-
-文件路径默认限制在 `AGENT_WORKDIR` 下。
-
-### 5. skills
-
-skills 从 markdown 文件加载。默认扫描：
-
-- 仓库根 `skills/`
-- `rust-agent/examples/skills/`
-
-匹配规则：
-
-- 如果 markdown 前几行有 `keywords: foo,bar`
-- 就按关键词匹配
-- 否则退化成按文件名分词匹配
-
-## 常见问题
-
-### 1. `OPENAI_API_KEY is required for the Rust agent`
-
-说明没有设置 API key。  
-检查 `.env.local` 或 shell 环境变量。
-
-### 2. 可以用 Kimi 吗
-
-可以，但建议使用：
-
-```bash
-OPENAI_BASE_URL=https://api.moonshot.cn/v1
-OPENAI_MODEL=moonshot-v1-auto
-```
-
-原因：
-
-- 这个项目当前会固定发送 `temperature=0.2`
-- 某些 Kimi 模型会限制 temperature
-- `moonshot-v1-auto` 已验证可用
-
-### 3. 为什么不用 `kimi-k2.5`
-
-当前 `src/openai.rs` 里请求体固定带：
-
-```json
-{
-  "temperature": 0.2
-}
-```
-
-而某些 Kimi 2.5 模型要求 temperature 必须是 `1`，所以会返回 400。
-
-### 4. `.env.local` 会不会进 git
-
-不会。  
-`rust-agent/.gitignore` 已忽略 `.env.local`。
-
-## 已知限制
-
-- Telegram 只做 polling，不做 webhook
-- SQLite vec 是“SQLite 持久化 + Rust 侧向量检索”，不是外部向量数据库
-- 没有 OpenClaw 主项目那套完整的多租户权限和复杂沙箱
-- 当前 provider 接口是 OpenAI-compatible chat completions，不是 Responses API
+多-crate 核心、独立入口 crate、Session/Subagent、Rust/Room 数据迁移、artifact 和架构检查均已落地。为保持现有 Android、CLI、GUI、Web 与 WASM 行为，根 Rust package 仍保留迁移期兼容模块；后续切换必须保持 `apps → session → runtime → ports` 的依赖方向，并逐步删除兼容实现。
