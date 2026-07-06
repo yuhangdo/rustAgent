@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+agent-memory.workspace = true
 agent-protocol.workspace = true
 agent-tool-kernel.workspace = true
 async-trait.workspace = true

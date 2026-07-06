@@ -7,12 +7,12 @@ mod projection;
 mod recall;
 mod sqlite;
 
+pub use formation::{FormationReport, MemoryFormationService};
 pub use model::{
-    EpisodeQuery, MemoryCandidate, MemoryError, MemoryEpisode, MemoryId, MemoryKind, MemoryRecord,
+    EpisodeQuery, MemoryCandidate, MemoryEpisode, MemoryError, MemoryId, MemoryKind, MemoryRecord,
     MemoryRecordBuilder, MemoryScope, MemoryScopeKind, MemoryStatus, RecallBundle, RecallEvidence,
     RecallQuery,
 };
 pub use ports::{MemoryExtractor, MemoryProjection, MemoryService};
 pub use projection::MarkdownMemoryProjection;
 pub use sqlite::SqliteMemoryStore;
-pub use formation::{FormationReport, MemoryFormationService};

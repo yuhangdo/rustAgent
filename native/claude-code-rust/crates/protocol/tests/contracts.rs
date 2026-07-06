@@ -1,8 +1,8 @@
 use std::pin::Pin;
 
 use agent_protocol::{
-    AgentError, Cancellation, Message, MessageRole, ModelEvent, ModelEventStream, ModelGateway,
-    MemoryEvidence, ModelProfile, ModelRequest, QueryCommand, QueryEvent, QueryOutcome, RunEvent,
+    AgentError, Cancellation, MemoryEvidence, Message, MessageRole, ModelEvent, ModelEventStream,
+    ModelGateway, ModelProfile, ModelRequest, QueryCommand, QueryEvent, QueryOutcome, RunEvent,
     RunId, RunOutcome, RunRequest, SessionId, TerminationReason, ToolCallId, TurnId, Usage,
 };
 use async_trait::async_trait;

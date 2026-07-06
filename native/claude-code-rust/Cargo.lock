@@ -293,6 +293,7 @@ dependencies = [
 name = "agent-tools"
 version = "0.1.0"
 dependencies = [
+ "agent-memory",
  "agent-protocol",
  "agent-tool-kernel",
  "async-trait",

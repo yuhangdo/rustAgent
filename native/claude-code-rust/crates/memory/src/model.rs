@@ -469,7 +469,10 @@ fn validate_content(content: &str) -> Result<(), MemoryError> {
         "SECRET=",
         "BEGIN PRIVATE KEY",
     ];
-    if secret_markers.iter().any(|marker| uppercase.contains(marker)) {
+    if secret_markers
+        .iter()
+        .any(|marker| uppercase.contains(marker))
+    {
         return Err(MemoryError::Invalid(
             "memory content appears to contain a secret".into(),
         ));

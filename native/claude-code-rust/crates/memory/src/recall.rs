@@ -52,13 +52,14 @@ pub(crate) fn recall(
                 score: 0.0,
             });
             candidate.reciprocal_rank += reciprocal_rank(rank);
-            candidate.lexical_strength = candidate
-                .lexical_strength
-                .max(1.0 / (rank as f32 + 1.0));
+            candidate.lexical_strength = candidate.lexical_strength.max(1.0 / (rank as f32 + 1.0));
         }
     }
 
-    let vector_path = query.query_embedding.as_ref().is_some_and(|value| !value.is_empty());
+    let vector_path = query
+        .query_embedding
+        .as_ref()
+        .is_some_and(|value| !value.is_empty());
     if let Some(query_embedding) = query.query_embedding.as_ref() {
         let mut vector_records = all_records(connection)?
             .into_iter()
@@ -73,15 +74,16 @@ pub(crate) fn recall(
             .collect::<Vec<_>>();
         vector_records.sort_by(|left, right| descending(left.1, right.1));
         for (rank, (record, similarity)) in vector_records.into_iter().enumerate() {
-            let candidate = candidates
-                .entry(record.id.clone())
-                .or_insert_with(|| RankedCandidate {
-                    record,
-                    reciprocal_rank: 0.0,
-                    lexical_strength: 0.0,
-                    vector_similarity: 0.0,
-                    score: 0.0,
-                });
+            let candidate =
+                candidates
+                    .entry(record.id.clone())
+                    .or_insert_with(|| RankedCandidate {
+                        record,
+                        reciprocal_rank: 0.0,
+                        lexical_strength: 0.0,
+                        vector_similarity: 0.0,
+                        score: 0.0,
+                    });
             candidate.reciprocal_rank += reciprocal_rank(rank);
             candidate.vector_similarity = candidate.vector_similarity.max(similarity);
         }

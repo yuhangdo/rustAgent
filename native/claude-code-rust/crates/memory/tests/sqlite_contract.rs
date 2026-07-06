@@ -152,14 +152,15 @@ async fn forget_is_soft_and_removes_the_record_from_recall() {
         )
         .await
         .unwrap();
-    store.forget(&record.id, "user requested deletion").await.unwrap();
+    store
+        .forget(&record.id, "user requested deletion")
+        .await
+        .unwrap();
 
     let stored = store.get(&record.id).await.unwrap().unwrap();
     assert_eq!(stored.status, MemoryStatus::Forgotten);
     let recalled = store
-        .recall(
-            RecallQuery::new("deployment fact", vec![MemoryScope::project("a")]).unwrap(),
-        )
+        .recall(RecallQuery::new("deployment fact", vec![MemoryScope::project("a")]).unwrap())
         .await
         .unwrap();
     assert!(recalled.evidence.is_empty());

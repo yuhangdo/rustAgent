@@ -4,6 +4,7 @@ mod artifact;
 mod command;
 mod filesystem;
 mod git;
+mod memory;
 mod stateful;
 
 use std::sync::Arc;
@@ -14,6 +15,9 @@ pub use artifact::FilesystemArtifactStore;
 pub use command::ExecuteCommandTool;
 pub use filesystem::{FileEditTool, FileReadTool, FileWriteTool, ListFilesTool, SearchTool};
 pub use git::GitTool;
+pub use memory::{
+    register_memory_tools, MemoryForgetTool, MemoryGetTool, MemorySearchTool, MemoryWriteTool,
+};
 pub use stateful::{NoteTool, PlanTool, TaskTool};
 
 pub fn builtin_registry() -> Result<ToolRegistry, ToolRegistryError> {

@@ -82,10 +82,7 @@ impl MemoryService for SqliteMemoryStore {
         get_record(&connection, id)
     }
 
-    async fn list_active(
-        &self,
-        scopes: &[MemoryScope],
-    ) -> Result<Vec<MemoryRecord>, MemoryError> {
+    async fn list_active(&self, scopes: &[MemoryScope]) -> Result<Vec<MemoryRecord>, MemoryError> {
         if scopes.is_empty() {
             return Err(MemoryError::Invalid(
                 "at least one memory scope is required".into(),
@@ -233,7 +230,9 @@ fn initialize(connection: &Connection) -> Result<(), MemoryError> {
         )
         .map_err(store_error)?;
     let version = connection
-        .query_row("SELECT version FROM memory_schema LIMIT 1", [], |row| row.get(0))
+        .query_row("SELECT version FROM memory_schema LIMIT 1", [], |row| {
+            row.get(0)
+        })
         .optional()
         .map_err(store_error)?;
     match version {
@@ -262,8 +261,15 @@ fn insert_record(transaction: &Transaction<'_>, record: &MemoryRecord) -> Result
             )
             .optional()
             .map_err(store_error)?
-            .ok_or_else(|| MemoryError::Store(format!("superseded memory {superseded} not found")))?;
-        if existing_scope != (record.scope.kind.as_str().to_string(), record.scope.key.clone()) {
+            .ok_or_else(|| {
+                MemoryError::Store(format!("superseded memory {superseded} not found"))
+            })?;
+        if existing_scope
+            != (
+                record.scope.kind.as_str().to_string(),
+                record.scope.key.clone(),
+            )
+        {
             return Err(MemoryError::Invalid(
                 "a memory cannot supersede a record in another scope".into(),
             ));
@@ -371,7 +377,9 @@ pub(crate) fn all_records(connection: &Connection) -> Result<Vec<MemoryRecord>, 
              FROM memory_records",
         )
         .map_err(store_error)?;
-    let rows = statement.query_map([], row_to_record).map_err(store_error)?;
+    let rows = statement
+        .query_map([], row_to_record)
+        .map_err(store_error)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(store_error)
 }
 

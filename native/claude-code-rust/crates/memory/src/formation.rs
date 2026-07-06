@@ -19,10 +19,7 @@ pub struct MemoryFormationService {
 }
 
 impl MemoryFormationService {
-    pub fn new(
-        memory: Arc<dyn MemoryService>,
-        extractor: Arc<dyn MemoryExtractor>,
-    ) -> Self {
+    pub fn new(memory: Arc<dyn MemoryService>, extractor: Arc<dyn MemoryExtractor>) -> Self {
         Self {
             memory,
             extractor,

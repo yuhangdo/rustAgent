@@ -2,9 +2,11 @@ use agent_memory::{MemoryKind, MemoryRecord, MemoryScope, RecallQuery};
 
 #[test]
 fn records_require_content_valid_confidence_and_a_non_secret_payload() {
-    assert!(MemoryRecord::builder(MemoryScope::project("rust-agent"), MemoryKind::Fact, "")
-        .build()
-        .is_err());
+    assert!(
+        MemoryRecord::builder(MemoryScope::project("rust-agent"), MemoryKind::Fact, "")
+            .build()
+            .is_err()
+    );
     assert!(MemoryRecord::builder(
         MemoryScope::project("rust-agent"),
         MemoryKind::Fact,

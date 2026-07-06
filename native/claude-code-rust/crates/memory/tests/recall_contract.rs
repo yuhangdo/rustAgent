@@ -74,7 +74,10 @@ async fn lexical_and_vector_ranks_are_fused_without_cross_scope_leaks() {
 
     assert_eq!(result.evidence.len(), 2);
     assert_eq!(result.evidence[0].record.content, "rollback with deployctl");
-    assert_eq!(result.evidence[1].record.content, "inspect deployment history");
+    assert_eq!(
+        result.evidence[1].record.content,
+        "inspect deployment history"
+    );
     assert!(result
         .evidence
         .iter()

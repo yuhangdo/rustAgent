@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 
 use crate::{
-    EpisodeQuery, MemoryCandidate, MemoryEpisode, MemoryError, MemoryId, MemoryRecord, RecallBundle,
-    RecallQuery,
+    EpisodeQuery, MemoryCandidate, MemoryEpisode, MemoryError, MemoryId, MemoryRecord,
+    RecallBundle, RecallQuery,
 };
 
 #[async_trait]
@@ -27,18 +27,13 @@ pub trait MemoryService: Send + Sync {
 
     async fn append_episode(&self, episode: MemoryEpisode) -> Result<(), MemoryError>;
 
-    async fn search_episodes(
-        &self,
-        query: EpisodeQuery,
-    ) -> Result<Vec<MemoryEpisode>, MemoryError>;
+    async fn search_episodes(&self, query: EpisodeQuery)
+        -> Result<Vec<MemoryEpisode>, MemoryError>;
 }
 
 #[async_trait]
 pub trait MemoryExtractor: Send + Sync {
-    async fn extract(
-        &self,
-        episode: &MemoryEpisode,
-    ) -> Result<Vec<MemoryCandidate>, MemoryError>;
+    async fn extract(&self, episode: &MemoryEpisode) -> Result<Vec<MemoryCandidate>, MemoryError>;
 }
 
 #[async_trait]

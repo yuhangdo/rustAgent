@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use agent_memory::{
-    MemoryCandidate, MemoryError, MemoryExtractor, MemoryFormationService, MemoryKind,
-    MemoryScope, MemoryService, SqliteMemoryStore,
+    MemoryCandidate, MemoryError, MemoryExtractor, MemoryFormationService, MemoryKind, MemoryScope,
+    MemoryService, SqliteMemoryStore,
 };
 use async_trait::async_trait;
 
