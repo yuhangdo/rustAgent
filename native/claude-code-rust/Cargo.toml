@@ -14,6 +14,7 @@ members = [
     "crates/config",
     "crates/gateway",
     "crates/context",
+    "crates/memory",
     "crates/policy",
     "crates/tool-kernel",
     "crates/tools",
@@ -40,6 +41,7 @@ agent-protocol = { path = "crates/protocol" }
 agent-config = { path = "crates/config" }
 agent-gateway = { path = "crates/gateway" }
 agent-context = { path = "crates/context" }
+agent-memory = { path = "crates/memory" }
 agent-policy = { path = "crates/policy" }
 agent-tool-kernel = { path = "crates/tool-kernel" }
 agent-tools = { path = "crates/tools" }
