@@ -2,6 +2,7 @@
 
 mod model;
 mod ports;
+mod sqlite;
 
 pub use model::{
     EpisodeQuery, MemoryCandidate, MemoryError, MemoryEpisode, MemoryId, MemoryKind, MemoryRecord,
@@ -9,3 +10,4 @@ pub use model::{
     RecallQuery,
 };
 pub use ports::{MemoryExtractor, MemoryProjection, MemoryService};
+pub use sqlite::SqliteMemoryStore;
