@@ -5,9 +5,9 @@ use agent_protocol::{ApprovalId, ApprovalRequest, Cancellation, ToolResult, Tool
 use tokio::sync::Mutex;
 
 use crate::{
-    validate_json_input, AuthorizationInput, PolicyDecision, ToolAuthorizer, ToolConcurrency,
-    ToolExecutionContext, ToolExecutionOutcome, ToolExecutionPort, ToolExecutionRequest,
-    ToolPathAccess, ToolRegistry, WorkspaceGrant,
+    validate_json_input, ArtifactPort, ArtifactWrite, AuthorizationInput, PolicyDecision,
+    ToolAuthorizer, ToolConcurrency, ToolExecutionContext, ToolExecutionOutcome, ToolExecutionPort,
+    ToolExecutionRequest, ToolPathAccess, ToolRegistry, WorkspaceGrant,
 };
 use async_trait::async_trait;
 
@@ -18,11 +18,27 @@ impl Cancellation for NeverCancelled {
     }
 }
 
+struct DisabledArtifactPort;
+
+#[async_trait]
+impl ArtifactPort for DisabledArtifactPort {
+    async fn store(
+        &self,
+        _artifact: ArtifactWrite,
+    ) -> Result<agent_protocol::ArtifactRef, agent_protocol::ToolError> {
+        Err(agent_protocol::ToolError::new(
+            "artifact_port_unavailable",
+            "artifact storage is not configured",
+        ))
+    }
+}
+
 pub struct ToolExecutor {
     registry: Arc<ToolRegistry>,
     authorizer: Arc<dyn ToolAuthorizer>,
     workspace: WorkspaceGrant,
     cancellation: Arc<dyn Cancellation>,
+    artifacts: Arc<dyn ArtifactPort>,
     timeout: Duration,
     serial_gate: Mutex<()>,
 }
@@ -38,6 +54,7 @@ impl ToolExecutor {
             authorizer,
             workspace,
             cancellation: Arc::new(NeverCancelled),
+            artifacts: Arc::new(DisabledArtifactPort),
             timeout: Duration::from_secs(120),
             serial_gate: Mutex::new(()),
         }
@@ -50,6 +67,11 @@ impl ToolExecutor {
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    pub fn with_artifact_port(mut self, artifacts: Arc<dyn ArtifactPort>) -> Self {
+        self.artifacts = artifacts;
         self
     }
 
@@ -147,13 +169,58 @@ impl ToolExecutor {
                 completed_error(&request, ToolResultStatus::Error, error.code, error.message)
             }
             Ok(Ok(output)) => {
-                let mut result =
-                    ToolResult::success(request.tool_call_id, spec.name, output.content);
+                let (model_output, artifacts) = match self
+                    .budget_output(&request, &spec.name, output.content, spec.max_result_chars)
+                    .await
+                {
+                    Ok(value) => value,
+                    Err(error) => {
+                        return completed_error(
+                            &request,
+                            ToolResultStatus::Error,
+                            error.code,
+                            error.message,
+                        )
+                    }
+                };
+                let mut result = ToolResult::success(request.tool_call_id, spec.name, model_output);
                 result.data = output.data;
                 result.metadata = output.metadata;
+                result.artifacts = artifacts;
                 ToolExecutionOutcome::Completed(result)
             }
         }
+    }
+
+    async fn budget_output(
+        &self,
+        request: &ToolExecutionRequest,
+        tool_name: &str,
+        output: String,
+        max_chars: usize,
+    ) -> Result<(String, Vec<agent_protocol::ArtifactRef>), agent_protocol::ToolError> {
+        if output.chars().count() <= max_chars {
+            return Ok((output, Vec::new()));
+        }
+        let artifact = self
+            .artifacts
+            .store(ArtifactWrite {
+                run_id: request.run_id.clone(),
+                tool_call_id: request.tool_call_id.clone(),
+                suggested_name: format!("{tool_name}-output.txt"),
+                media_type: "text/plain; charset=utf-8".to_string(),
+                bytes: output.as_bytes().to_vec(),
+            })
+            .await?;
+        let excerpt_chars = max_chars.saturating_sub(160);
+        let excerpt = output.chars().take(excerpt_chars).collect::<String>();
+        Ok((
+            format!(
+                "{excerpt}\n[output truncated; full result in artifact {}]",
+                artifact.id
+            ),
+            vec![artifact],
+        ))
     }
 }
 

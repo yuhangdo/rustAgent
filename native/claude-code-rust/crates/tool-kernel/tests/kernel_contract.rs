@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use agent_protocol::{RunId, ToolCallId, ToolError, ToolResultStatus};
 use agent_tool_kernel::{
-    AuthorizationInput, PolicyDecision, Tool, ToolAuthorizer, ToolExecutionContext,
-    ToolExecutionOutcome, ToolExecutionRequest, ToolExecutor, ToolOutput, ToolRegistry, ToolSpec,
-    WorkspaceGrant,
+    ArtifactPort, ArtifactWrite, AuthorizationInput, PolicyDecision, Tool, ToolAuthorizer,
+    ToolExecutionContext, ToolExecutionOutcome, ToolExecutionRequest, ToolExecutor, ToolOutput,
+    ToolRegistry, ToolSpec, WorkspaceGrant,
 };
 use async_trait::async_trait;
 use serde_json::json;
@@ -41,6 +41,24 @@ struct FixedAuthorizer(PolicyDecision);
 impl ToolAuthorizer for FixedAuthorizer {
     fn evaluate(&self, _input: &AuthorizationInput) -> PolicyDecision {
         self.0
+    }
+}
+
+struct FakeArtifacts;
+
+#[async_trait]
+impl ArtifactPort for FakeArtifacts {
+    async fn store(
+        &self,
+        artifact: ArtifactWrite,
+    ) -> Result<agent_protocol::ArtifactRef, ToolError> {
+        Ok(agent_protocol::ArtifactRef {
+            id: "artifact-1".into(),
+            relative_path: artifact.suggested_name,
+            byte_size: artifact.bytes.len() as u64,
+            sha256: "fake-sha".into(),
+            media_type: artifact.media_type,
+        })
     }
 }
 
@@ -113,4 +131,49 @@ async fn tool_errors_are_results_not_runtime_errors() {
         result.error_code.as_deref(),
         Some("missing_required_property")
     );
+}
+
+#[tokio::test]
+async fn oversized_output_is_recoverable_as_an_artifact() {
+    let root = tempfile::tempdir().unwrap();
+    let mut registry = ToolRegistry::new();
+    registry.register(Arc::new(EchoTool)).unwrap();
+    let mut spec = registry.get("echo").unwrap().spec();
+    spec.max_result_chars = 8;
+    struct LargeTool(ToolSpec);
+    #[async_trait]
+    impl Tool for LargeTool {
+        fn spec(&self) -> ToolSpec {
+            self.0.clone()
+        }
+        async fn execute(
+            &self,
+            _input: serde_json::Value,
+            _context: &ToolExecutionContext,
+        ) -> Result<ToolOutput, ToolError> {
+            Ok(ToolOutput::text("a very large tool output"))
+        }
+    }
+    let mut large_registry = ToolRegistry::new();
+    large_registry.register(Arc::new(LargeTool(spec))).unwrap();
+    let executor = ToolExecutor::new(
+        Arc::new(large_registry),
+        Arc::new(FixedAuthorizer(PolicyDecision::Allow)),
+        WorkspaceGrant::new(root.path()).unwrap(),
+    )
+    .with_artifact_port(Arc::new(FakeArtifacts));
+
+    let ToolExecutionOutcome::Completed(result) = executor
+        .execute(ToolExecutionRequest::new(
+            RunId::new("run"),
+            ToolCallId::new("call"),
+            "echo",
+            json!({"text": "ignored"}),
+        ))
+        .await
+    else {
+        panic!()
+    };
+    assert_eq!(result.artifacts.len(), 1);
+    assert!(result.output.contains("artifact-1"));
 }

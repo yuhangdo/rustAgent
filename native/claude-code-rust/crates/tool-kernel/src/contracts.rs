@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use agent_protocol::{ApprovalRequest, Cancellation, RunId, ToolCallId, ToolError, ToolResult};
+use agent_protocol::{
+    ApprovalRequest, ArtifactRef, Cancellation, RunId, ToolCallId, ToolError, ToolResult,
+};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -137,6 +139,20 @@ pub enum ToolExecutionOutcome {
 #[async_trait]
 pub trait ToolExecutionPort: Send + Sync {
     async fn execute(&self, request: ToolExecutionRequest) -> ToolExecutionOutcome;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactWrite {
+    pub run_id: RunId,
+    pub tool_call_id: ToolCallId,
+    pub suggested_name: String,
+    pub media_type: String,
+    pub bytes: Vec<u8>,
+}
+
+#[async_trait]
+pub trait ArtifactPort: Send + Sync {
+    async fn store(&self, artifact: ArtifactWrite) -> Result<ArtifactRef, ToolError>;
 }
 
 #[derive(Debug, Clone, PartialEq)]
