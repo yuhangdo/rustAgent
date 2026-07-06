@@ -1,5 +1,6 @@
 //! Built-in tool adapters. All filesystem access is mediated by `WorkspaceGrant`.
 
+mod artifact;
 mod command;
 mod filesystem;
 mod git;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 
 use agent_tool_kernel::{ToolRegistry, ToolRegistryError};
 
+pub use artifact::FilesystemArtifactStore;
 pub use command::ExecuteCommandTool;
 pub use filesystem::{FileEditTool, FileReadTool, FileWriteTool, ListFilesTool, SearchTool};
 pub use git::GitTool;

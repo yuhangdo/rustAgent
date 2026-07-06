@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use agent_protocol::{Cancellation, RunId, ToolCallId};
-use agent_tool_kernel::{ToolExecutionContext, WorkspaceGrant};
-use agent_tools::{builtin_registry, FileReadTool, FileWriteTool};
+use agent_tool_kernel::{ArtifactPort, ArtifactWrite, ToolExecutionContext, WorkspaceGrant};
+use agent_tools::{builtin_registry, FileReadTool, FileWriteTool, FilesystemArtifactStore};
 use serde_json::json;
 
 struct Active;
@@ -68,4 +68,27 @@ async fn file_tools_use_the_injected_workspace_grant() {
         .execute(json!({"path": "../outside.txt"}), &context(root.path()))
         .await
         .is_err());
+}
+
+#[tokio::test]
+async fn filesystem_artifacts_are_atomic_and_workspace_scoped() {
+    let root = tempfile::tempdir().unwrap();
+    let store = FilesystemArtifactStore::new(WorkspaceGrant::new(root.path()).unwrap());
+    let artifact = store
+        .store(ArtifactWrite {
+            run_id: RunId::new("run"),
+            tool_call_id: ToolCallId::new("call"),
+            suggested_name: "output.txt".into(),
+            media_type: "text/plain".into(),
+            bytes: b"hello".to_vec(),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        std::fs::read(root.path().join(&artifact.relative_path)).unwrap(),
+        b"hello"
+    );
+    assert_eq!(artifact.byte_size, 5);
+    assert!(!artifact.sha256.is_empty());
 }

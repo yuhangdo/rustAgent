@@ -10,7 +10,9 @@ agent-tool-kernel.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 tokio.workspace = true
+uuid.workspace = true
 walkdir = "2.5"
 
 [dev-dependencies]
