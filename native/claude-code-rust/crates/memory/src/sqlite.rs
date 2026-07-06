@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
 use crate::{
     EpisodeQuery, MemoryEpisode, MemoryError, MemoryId, MemoryKind, MemoryRecord, MemoryScope,
-    MemoryScopeKind, MemoryService, MemoryStatus, RecallBundle, RecallEvidence, RecallQuery,
+    MemoryScopeKind, MemoryService, MemoryStatus, RecallBundle, RecallQuery,
 };
 
 const SCHEMA_VERSION: i64 = 1;
@@ -73,40 +73,7 @@ impl MemoryService for SqliteMemoryStore {
 
     async fn recall(&self, query: RecallQuery) -> Result<RecallBundle, MemoryError> {
         let connection = self.connection()?;
-        let ranked_ids = search_fts(&connection, "memory_fts", "content", &query.text)?;
-        let mut evidence = Vec::new();
-        let mut rejected_candidates = 0;
-        let mut estimated_tokens = 0;
-
-        for (rank, (_, id)) in ranked_ids.into_iter().enumerate() {
-            let Some(record) = get_record(&connection, &MemoryId::new(id))? else {
-                continue;
-            };
-            if !record_matches_query(&record, &query) {
-                continue;
-            }
-            let score = (0.55 + 0.4 / (rank as f32 + 1.0)).clamp(0.0, 1.0);
-            if score < query.min_score {
-                rejected_candidates += 1;
-                continue;
-            }
-            let tokens = estimate_tokens(&record.content);
-            if estimated_tokens + tokens > query.token_budget {
-                rejected_candidates += 1;
-                continue;
-            }
-            estimated_tokens += tokens;
-            evidence.push(RecallEvidence { record, score });
-            if evidence.len() >= query.limit {
-                break;
-            }
-        }
-        evidence.sort_by_key(|item| item.record.recorded_at);
-        Ok(RecallBundle {
-            evidence,
-            estimated_tokens,
-            rejected_candidates,
-        })
+        crate::recall::recall(&connection, query)
     }
 
     async fn get(&self, id: &MemoryId) -> Result<Option<MemoryRecord>, MemoryError> {
@@ -317,7 +284,10 @@ fn insert_record(transaction: &Transaction<'_>, record: &MemoryRecord) -> Result
     Ok(())
 }
 
-fn get_record(connection: &Connection, id: &MemoryId) -> Result<Option<MemoryRecord>, MemoryError> {
+pub(crate) fn get_record(
+    connection: &Connection,
+    id: &MemoryId,
+) -> Result<Option<MemoryRecord>, MemoryError> {
     connection
         .query_row(
             "SELECT id, scope_kind, scope_key, kind, content, tags, valid_from, valid_to,
@@ -367,7 +337,19 @@ fn row_to_episode(row: &Row<'_>) -> rusqlite::Result<MemoryEpisode> {
     })
 }
 
-fn search_fts(
+pub(crate) fn all_records(connection: &Connection) -> Result<Vec<MemoryRecord>, MemoryError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, scope_kind, scope_key, kind, content, tags, valid_from, valid_to,
+                    recorded_at, confidence, importance, sources, supersedes, embedding, status
+             FROM memory_records",
+        )
+        .map_err(store_error)?;
+    let rows = statement.query_map([], row_to_record).map_err(store_error)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(store_error)
+}
+
+pub(crate) fn search_fts(
     connection: &Connection,
     table: &str,
     rank_column: &str,
@@ -400,17 +382,13 @@ fn fts_query(text: &str) -> Option<String> {
     (!terms.is_empty()).then(|| terms.join(" OR "))
 }
 
-fn record_matches_query(record: &MemoryRecord, query: &RecallQuery) -> bool {
+pub(crate) fn record_matches_query(record: &MemoryRecord, query: &RecallQuery) -> bool {
     let in_scope = query.scopes.iter().any(|scope| scope == &record.scope);
     let kind_matches = query.kinds.is_empty() || query.kinds.contains(&record.kind);
     let status_matches = record.status != MemoryStatus::Forgotten;
     let started = record.valid_from.is_none_or(|from| from <= query.as_of);
     let not_ended = record.valid_to.is_none_or(|to| query.as_of < to);
     in_scope && kind_matches && status_matches && started && not_ended
-}
-
-fn estimate_tokens(content: &str) -> usize {
-    content.chars().count().div_ceil(4).max(1)
 }
 
 fn parse_scope_kind(value: &str) -> MemoryScopeKind {

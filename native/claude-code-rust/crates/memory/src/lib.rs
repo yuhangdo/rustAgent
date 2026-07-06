@@ -2,6 +2,7 @@
 
 mod model;
 mod ports;
+mod recall;
 mod sqlite;
 
 pub use model::{
