@@ -102,3 +102,111 @@ fn core_crates_live_under_crates_and_respect_forbidden_edges() {
         );
     }
 }
+
+#[test]
+fn core_dependencies_only_point_to_declared_lower_layers() {
+    let packages = workspace_packages();
+    let allowed: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::from([
+        ("agent-protocol", BTreeSet::new()),
+        ("agent-config", BTreeSet::new()),
+        (
+            "agent-gateway",
+            BTreeSet::from(["agent-config", "agent-protocol"]),
+        ),
+        ("agent-context", BTreeSet::from(["agent-protocol"])),
+        (
+            "agent-policy",
+            BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
+        ),
+        ("agent-tool-kernel", BTreeSet::from(["agent-protocol"])),
+        (
+            "agent-tools",
+            BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
+        ),
+        (
+            "agent-mcp",
+            BTreeSet::from(["agent-config", "agent-protocol", "agent-tool-kernel"]),
+        ),
+        (
+            "agent-runtime",
+            BTreeSet::from([
+                "agent-context",
+                "agent-policy",
+                "agent-protocol",
+                "agent-tool-kernel",
+            ]),
+        ),
+        (
+            "agent-subagent",
+            BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
+        ),
+        ("agent-session", BTreeSet::from(["agent-protocol"])),
+        (
+            "agent-extensions",
+            BTreeSet::from(["agent-protocol", "agent-tool-kernel"]),
+        ),
+    ]);
+
+    for (name, allowed_agent_dependencies) in allowed {
+        let package = packages.get(name).expect("core package should exist");
+        for dependency in package
+            .dependencies
+            .iter()
+            .filter(|dependency| dependency.starts_with("agent-"))
+        {
+            assert!(
+                allowed_agent_dependencies.contains(dependency.as_str()),
+                "undeclared architecture edge: {name} -> {dependency}"
+            );
+        }
+    }
+}
+
+#[test]
+fn core_crates_keep_adapter_dependencies_at_the_edges() {
+    let packages = workspace_packages();
+    for name in CORE_PACKAGES {
+        let dependencies = &packages[*name].dependencies;
+        assert!(
+            !dependencies.contains("anyhow"),
+            "{name} must not use anyhow"
+        );
+        if !matches!(*name, "agent-gateway" | "agent-mcp") {
+            assert!(
+                !dependencies.contains("reqwest"),
+                "reqwest is restricted to gateway and MCP adapters: {name}"
+            );
+        }
+        for ui_dependency in ["axum", "jni", "eframe", "egui", "web-sys"] {
+            assert!(
+                !dependencies.contains(ui_dependency),
+                "entry dependency {ui_dependency} leaked into {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn core_rust_sources_stay_below_the_blocking_size_limit() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates");
+    let mut pending = vec![root];
+    while let Some(path) = pending.pop() {
+        for entry in fs::read_dir(path).expect("read crate directory") {
+            let entry = entry.expect("directory entry");
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
+                let lines = fs::read_to_string(&path)
+                    .expect("read Rust source")
+                    .lines()
+                    .count();
+                assert!(
+                    lines <= 800,
+                    "{} has {lines} lines; split files above 800 lines",
+                    path.display()
+                );
+            }
+        }
+    }
+}

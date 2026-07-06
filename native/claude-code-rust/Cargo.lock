@@ -114,7 +114,6 @@ dependencies = [
 name = "agent-config"
 version = "0.1.0"
 dependencies = [
- "agent-protocol",
  "dirs",
  "serde",
  "serde_json",
@@ -155,7 +154,6 @@ version = "0.1.0"
 dependencies = [
  "agent-config",
  "agent-protocol",
- "anyhow",
  "async-trait",
  "chrono",
  "futures",

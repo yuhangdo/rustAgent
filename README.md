@@ -1,5 +1,10 @@
 # Rust Agent Lite
 
+The production Rust runtime under `native/claude-code-rust` is organized as a
+12-crate Ports & Adapters workspace. See
+[Agent workspace architecture](docs/multi-crate-architecture.md) for ownership,
+query flow, migrations, and enforced dependency rules.
+
 一个独立的 Rust agent 子项目，目标是用尽量少的代码把下面几块真正接起来：
 
 - OpenAI-compatible Chat Completions provider

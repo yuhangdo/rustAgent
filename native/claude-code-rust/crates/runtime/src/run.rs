@@ -270,7 +270,7 @@ async fn complete(
     ports
         .events
         .emit(RunEvent::Completed {
-            termination: termination.clone(),
+            termination,
         })
         .await;
     RunOutcome::Completed {

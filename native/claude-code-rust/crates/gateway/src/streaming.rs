@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use anyhow::{anyhow, Result};
 use serde_json::Value;
 
 use crate::Usage;
+use crate::{GatewayClientError, GatewayResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamToolCall {
@@ -58,7 +58,7 @@ impl StreamingAssembler {
         Self::default()
     }
 
-    pub fn push_bytes(&mut self, bytes: &[u8]) -> Result<Vec<StreamUpdate>> {
+    pub fn push_bytes(&mut self, bytes: &[u8]) -> GatewayResult<Vec<StreamUpdate>> {
         self.pending_sse.push_str(&String::from_utf8_lossy(bytes));
         self.pending_sse = self.pending_sse.replace("\r\n", "\n");
 
@@ -88,7 +88,7 @@ impl StreamingAssembler {
         }
     }
 
-    fn process_sse_frame(&mut self, frame: &str) -> Result<Vec<StreamUpdate>> {
+    fn process_sse_frame(&mut self, frame: &str) -> GatewayResult<Vec<StreamUpdate>> {
         let mut event_name = None;
         let mut data_lines = Vec::new();
 
@@ -111,7 +111,7 @@ impl StreamingAssembler {
         }
 
         let value: Value = serde_json::from_str(&payload)
-            .map_err(|error| anyhow!("Invalid streaming payload JSON: {}", error))?;
+            .map_err(|error| GatewayClientError::new("invalid_stream_json", error.to_string()))?;
 
         if value.get("choices").is_some() {
             self.process_openai_chunk(&value)
@@ -120,7 +120,7 @@ impl StreamingAssembler {
         }
     }
 
-    fn process_openai_chunk(&mut self, value: &Value) -> Result<Vec<StreamUpdate>> {
+    fn process_openai_chunk(&mut self, value: &Value) -> GatewayResult<Vec<StreamUpdate>> {
         let mut updates = Vec::new();
         if let Some(usage) = parse_openai_usage(value) {
             self.usage = Some(usage);
@@ -128,7 +128,9 @@ impl StreamingAssembler {
         let choices = value
             .get("choices")
             .and_then(Value::as_array)
-            .ok_or_else(|| anyhow!("OpenAI chunk missing choices array"))?;
+            .ok_or_else(|| {
+                GatewayClientError::new("missing_choices", "OpenAI chunk missing choices array")
+            })?;
 
         for choice in choices {
             let delta = choice.get("delta").unwrap_or(choice);
@@ -186,7 +188,7 @@ impl StreamingAssembler {
         &mut self,
         event_name: Option<&str>,
         value: &Value,
-    ) -> Result<Vec<StreamUpdate>> {
+    ) -> GatewayResult<Vec<StreamUpdate>> {
         let event_type = value
             .get("type")
             .and_then(Value::as_str)
@@ -203,7 +205,7 @@ impl StreamingAssembler {
                     .and_then(Value::as_str)
                     .or_else(|| value.get("message").and_then(Value::as_str))
                     .unwrap_or("Unknown streaming error");
-                return Err(anyhow!("Streaming provider error: {}", message));
+                return Err(GatewayClientError::new("provider_stream_error", message));
             }
             "content_block_start" => {
                 let index = value

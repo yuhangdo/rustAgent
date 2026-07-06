@@ -9,7 +9,7 @@ fn profile(context_window: usize) -> ModelProfile {
 
 #[test]
 fn sections_are_stably_ordered_by_priority() {
-    let engine = DefaultContextEngine::default();
+    let engine = DefaultContextEngine;
     let request = ContextRequest::new(profile(4_000))
         .with_section(PromptSection::new("project", 50, "project rules"))
         .with_section(PromptSection::new("identity", 100, "agent identity"))
@@ -23,7 +23,7 @@ fn sections_are_stably_ordered_by_priority() {
 
 #[test]
 fn oversized_tool_results_use_micro_compaction_first() {
-    let engine = DefaultContextEngine::default();
+    let engine = DefaultContextEngine;
     let request = ContextRequest::new(profile(500))
         .with_message(Message::new(MessageRole::Tool, "x".repeat(2_000)))
         .with_message(Message::new(MessageRole::User, "continue"));
@@ -38,7 +38,7 @@ fn oversized_tool_results_use_micro_compaction_first() {
 
 #[test]
 fn history_compaction_keeps_recent_turns() {
-    let engine = DefaultContextEngine::default();
+    let engine = DefaultContextEngine;
     let mut request = ContextRequest::new(profile(700));
     for index in 0..20 {
         request = request.with_message(Message::new(
@@ -65,7 +65,7 @@ fn history_compaction_keeps_recent_turns() {
 
 #[test]
 fn an_unshrinkable_latest_message_is_context_blocked() {
-    let engine = DefaultContextEngine::default();
+    let engine = DefaultContextEngine;
     let request = ContextRequest::new(profile(200))
         .with_message(Message::new(MessageRole::User, "x".repeat(2_000)));
 
